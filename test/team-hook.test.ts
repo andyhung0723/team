@@ -129,6 +129,17 @@ test('不記錄原始輸入、一般對話不派工、明確指定的角色能�
   submit('/team last-route');
   assert.equal(last().intent, 'research');
 });
+
+test('用英文說明症狀，hook 也會走除錯', (context) => {
+  const { submit, last } = setup(context);
+  submit("This doesn't respond, find out why");
+  assert.equal(last().intent, 'debug');
+  assert.deepEqual(
+    last().stages.map(({ role }: { role: string }) => role),
+    ['debug'],
+  );
+});
+
 test('開發提示照階段說明走，要從頭跑到尾才用 begin，唯讀調查仍要派出去', (context) => {
   const { submit } = setup(context);
   const development = submit('實作匯出 CSV，跨模組');

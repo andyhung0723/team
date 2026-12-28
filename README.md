@@ -136,7 +136,7 @@ This prints the settings for where the repo is. Merge `hooks` into `~/.claude/se
 Three things to know first:
 
 - It blocks Claude Code's native `Agent` and `Task` in every project, in solo mode too.
-- It matches keywords, and knows fewer in English than in Chinese. It recognizes, for example, "understand this project", "review", "debug", "research", and messages that start with "implement" or "refactor". For anything else it reminds the conversation to use the team skill if this is development work. `/team` always works.
+- It matches phrases, in English and Traditional Chinese. English examples: "explain this project", "why does the build fail", "where is parseDate used", "compare zod and valibot", "review this PR", and requests that start with "add", "fix", "implement" or "refactor". For anything else it reminds the conversation to use the team skill if this is development work. `/team` always works.
 - If a settings file is broken, or `CLAUDE_CONFIG_DIR` matches no account, your message still goes through. Nothing is handed out that turn, and the main conversation tells you how to fix it. For account settings, see [Several accounts](#several-accounts).
 
 ### Follow the process every time (optional)
