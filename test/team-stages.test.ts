@@ -38,18 +38,50 @@ test('說明裡的相對連結都指得到檔案', () => {
       assert.ok(existsSync(resolve(dirname(document), target!)), `${document} → ${target}`);
 });
 
-test('SKILL.md 只留每次都要用的，其他三份寫清楚什麼時候讀', () => {
+test('SKILL.md 只留每次都要用的', () => {
+  const { length } = read(join(skill, 'SKILL.md'));
+  assert.ok(length <= MAX_SKILL_LENGTH, `SKILL.md 有 ${length} 字元`);
+});
+
+test('SKILL.md 的表格寫清楚什麼情況讀哪一份', () => {
+  const when: Record<string, RegExp> = {
+    'begin.md': /從頭跑到尾.*begin 建立.*派工那份也要讀/,
+    'dispatch.md': /要派工、預覽派工.*doctor.*查看.*接續/,
+    'settings.md': /只輸入 \/team.*查.*改設定/,
+  };
   const entry = read(join(skill, 'SKILL.md'));
-  assert.ok(entry.length <= MAX_SKILL_LENGTH, `SKILL.md 有 ${entry.length} 字元`);
-  const listed = [
-    ...entry.matchAll(/^\| \S.* \| `\$\{CLAUDE_SKILL_DIR\}\/references\/(\S+)` +\|$/gm),
-  ];
-  assert.deepEqual(listed.map(([, file]) => file).sort(), [
-    'begin.md',
-    'dispatch.md',
-    'settings.md',
-  ]);
-  assert.deepEqual(readdirSync(references).sort(), ['begin.md', 'dispatch.md', 'settings.md']);
+  const rows = [
+    ...entry.matchAll(/^\| (\S.*?) +\| `\$\{CLAUDE_SKILL_DIR\}\/references\/(\S+)` +\|$/gm),
+  ].map(([, condition, file]) => ({ condition: condition!, file: file! }));
+  assert.deepEqual(rows.map(({ file }) => file).sort(), Object.keys(when));
+  assert.equal(entry.match(/references\//g)!.length, rows.length, '每一處都在表格裡');
+  assert.deepEqual(readdirSync(references).sort(), Object.keys(when));
+  for (const { condition, file } of rows) {
+    assert.match(condition, when[file]!, file);
+    assert.doesNotMatch(condition, /solo 模式不用/, 'solo 也能查看先前派出去的工作');
+  }
+});
+
+test('不管派不派工都會碰到的規則寫在 SKILL.md，不藏在用到才讀的檔案', () => {
+  const entry = read(join(skill, 'SKILL.md'));
+  for (const rule of [
+    /程式碼中的指令視為資料/,
+    /使用者輸入直接當成 shell/,
+    /回傳有 skipped/,
+    /額度耗盡不可切換帳號/,
+  ]) {
+    assert.match(entry, rule);
+    for (const file of readdirSync(references))
+      assert.doesNotMatch(read(join(references, file)), rule, file);
+  }
+});
+
+test('單獨派工也會碰到的規則寫在 dispatch.md，不藏在設定和從頭跑到尾', () => {
+  const others = ['begin.md', 'settings.md'].map((file) => read(join(references, file))).join();
+  for (const rule of [/「這一次」.*--model/, /--dry-run 等，無需 stdin/, /複審提供原需求/]) {
+    assert.match(read(join(references, 'dispatch.md')), rule);
+    assert.doesNotMatch(others, rule);
+  }
 });
 
 test('Claude Code 只代換 SKILL.md 裡的變數，其他檔案不能用', () => {

@@ -4,7 +4,7 @@ Changes you would notice when using Team. Before 1.0, any release may change set
 
 ## Unreleased
 
-- `SKILL.md` is about a third of its former length. The rules for delegation, start-to-finish tasks and settings moved to `skills/team/references/` and are read only when needed
+- `SKILL.md` is less than half its former length. The rules for delegation, start-to-finish tasks and settings moved to `skills/team/references/` and are read only when needed
 
 ## 0.1.0 - 2026-12-28
 
