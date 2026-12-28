@@ -16,6 +16,7 @@ TAIL_BYTES = 512 * 1024
 RECENT_ROLLOUTS = 3
 AGY_TTL_MS = 5 * 60_000
 AGY_TIMEOUT_SECONDS = 6
+KEPT_SESSIONS = 50
 AGY_WINDOWS = {"5h": 5 * HOUR, "weekly": WEEK}
 
 
@@ -45,26 +46,39 @@ def report(at, windows):
     return dict(at=at, windows=sorted(windows, key=lambda w: w["minutes"] or WEEK * 9))
 
 
-def newest(reports):
-    """閒置的 Session 會把舊用量重新寫回，不能只看寫入時間。重置前用量只增不減，同一週期取較大的值。"""
+def stamped(at, since, windows):
+    """at 是記下的時間，since 是這個數字最早可能拿到的時間，不知道就是 0。"""
+    return report(at, [dict(item, at=at, since=since) for item in windows])
 
-    def rank(entry):
-        at, item = entry
+
+def later(old, new):
+    """用量在同一個週期內也會變小，不能一律取較大的值。閒置的對話又會重寫舊數字，所以分不出先後時才取較大的。"""
+
+    def period(item):
         # 還沒開始計算的週期沒有重置時間，會晚於任何已開始的週期
-        resets = item["resetsAt"] or at + item["minutes"] * MINUTE_MS
-        return round(resets / MINUTE_MS), item["used"], at
+        resets = item["resetsAt"] or item["at"] + item["minutes"] * MINUTE_MS
+        return round(resets / MINUTE_MS)
 
+    if period(old) != period(new):
+        return max(old, new, key=period)
+    if new["since"] >= old["at"]:
+        return new
+    if old["since"] >= new["at"]:
+        return old
+    return max(old, new, key=lambda item: (item["used"], item["at"]))
+
+
+def newest(reports):
     best = {}
     for source in reports:
         for item in source["windows"]:
-            entry = (source["at"] or 0, item)
-            known = best.get(item["minutes"])
-            if item["minutes"] and (not known or rank(entry) > rank(known)):
-                best[item["minutes"]] = entry
-    if not best:
-        return report(None, [])
+            if item["minutes"]:
+                # 舊版存的數字沒有自己的時間，用整筆的
+                item = dict(dict(at=source["at"] or 0, since=0), **item)
+                known = best.get(item["minutes"])
+                best[item["minutes"]] = later(known, item) if known else item
     return report(
-        min(at for at, _ in best.values()), [item for _, item in best.values()]
+        min((item["at"] for item in best.values()), default=None), best.values()
     )
 
 
@@ -88,7 +102,21 @@ def claude_cache(path):
                 currency=extra.get("currency"),
             )
         )
-    return report(cached.get("fetchedAtMs"), windows)
+    fetched = cached.get("fetchedAtMs") or 0
+    return stamped(fetched, fetched, windows)
+
+
+def received_since(sessions, status, at):
+    """API 時間有增加，代表上次看到這個對話之後收過新回覆。沒增加就是在重寫舊數字，回傳 None。"""
+    session = status.get("session_id")
+    spent = (status.get("cost") or {}).get("total_api_duration_ms")
+    if not session or spent is None:
+        return 0
+    before = sessions.get(session)
+    sessions[session] = dict(spent=spent, at=at)
+    if not before or spent < before["spent"]:
+        return 0
+    return before["at"] if spent > before["spent"] else None
 
 
 def track_statusline(path, directories, store):
@@ -109,11 +137,16 @@ def track_statusline(path, directories, store):
     at = path.stat().st_mtime_ns // 1_000_000
     saved = read(store)
     known = saved.get(str(owner)) or report(None, [])
-    updated = newest([known, report(at, windows)])
+    sessions = dict(known.get("sessions") or {})
+    since = received_since(sessions, status, at)
+    readings = [known] if since is None else [known, stamped(at, since, windows)]
+    recent = sorted(sessions.items(), key=lambda entry: entry[1]["at"])[-KEPT_SESSIONS:]
+    updated = dict(newest(readings), sessions=dict(recent))
     if updated == known:
         return
     saved[str(owner)] = updated
     temporary = store.with_suffix("." + str(os.getpid()) + ".tmp")
+    temporary.touch(mode=0o600)
     temporary.write_text(json.dumps(saved))
     temporary.replace(store)
 

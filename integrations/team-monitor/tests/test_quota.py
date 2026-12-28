@@ -94,11 +94,14 @@ class Quota(unittest.TestCase):
         )
         self.assertEqual(used(self.claude(".claude")), [(300, 9)])
 
-    def write_statusline(self, account, percent, at, resets=NOW + 60 * MINUTE):
+    def write_statusline(
+        self, account, percent, at, resets=NOW + 60 * MINUTE, **session
+    ):
         limit = dict(used_percentage=percent, resets_at=resets / 1000)
         self.write(
             "statusline.json",
             dict(
+                session,
                 transcript_path=str(self.home / account / "projects/x/a.jsonl"),
                 rate_limits=dict(five_hour=limit),
             ),
@@ -143,10 +146,62 @@ class Quota(unittest.TestCase):
         self.write_statusline(".claude", 2, NOW + 2 * MINUTE)
         claude = self.claude(".claude")
         self.assertEqual((used(claude), claude["at"]), ([(300, 7)], NOW + MINUTE))
-        self.claude_file(".claude/.claude.json", 5, NOW + 3 * MINUTE)
-        self.assertEqual(used(self.claude(".claude")), [(300, 7)])
         self.write_statusline(".claude", 1, NOW + 4 * MINUTE, NOW + 300 * MINUTE)
         self.assertEqual(used(self.claude(".claude")), [(300, 1)])
+
+    def test_usage_that_dropped_in_the_same_window_follows_a_later_lookup(self):
+        self.write_statusline(".claude", 32, NOW + MINUTE)
+        self.claude_file(".claude/.claude.json", 18, NOW + 3 * MINUTE)
+        claude = self.claude(".claude")
+        self.assertEqual((used(claude), claude["at"]), ([(300, 18)], NOW + 3 * MINUTE))
+
+    def reply(self, session, percent, minute, api_ms):
+        self.write_statusline(
+            ".claude",
+            percent,
+            NOW + minute * MINUTE,
+            session_id=session,
+            cost=dict(total_api_duration_ms=api_ms),
+        )
+        return used(self.claude(".claude"))
+
+    def test_usage_that_dropped_in_the_same_window_follows_a_new_reply(self):
+        self.assertEqual(self.reply("a", 32, 1, 100), [(300, 32)])
+        self.assertEqual(self.reply("a", 20, 2, 200), [(300, 20)])
+
+    def test_idle_session_cannot_bring_back_the_number_before_the_drop(self):
+        self.reply("idle", 32, 1, 900)
+        self.reply("a", 32, 2, 100)
+        self.assertEqual(self.reply("a", 20, 3, 200), [(300, 20)])
+        self.assertEqual(self.reply("idle", 32, 4, 900), [(300, 20)])
+
+    def test_reply_of_unknown_age_only_counts_when_higher(self):
+        self.reply("late", 5, 1, 100)
+        self.reply("a", 30, 2, 100)
+        self.assertEqual(self.reply("first seen", 6, 3, 100), [(300, 30)])
+        # 新回覆可能在第 1 到第 9 分鐘之間，分不出是不是比第 2 分鐘的 30% 晚
+        self.assertEqual(self.reply("late", 8, 9, 200), [(300, 30)])
+        self.assertEqual(self.reply("late", 9, 10, 300), [(300, 9)])
+
+    def test_session_whose_api_time_restarts_still_counts(self):
+        self.reply("a", 10, 1, 500)
+        self.assertEqual(self.reply("a", 20, 2, 50), [(300, 20)])
+
+    def test_numbers_saved_by_the_previous_version_stay_until_a_later_one(self):
+        window = dict(minutes=300, used=32, resetsAt=NOW + 60 * MINUTE)
+        saved = {str(self.home / ".claude"): dict(at=NOW, windows=[window])}
+        self.write(".cache/team-monitor/claude-usage.json", saved)
+        self.assertEqual(self.reply("a", 20, 1, 100), [(300, 32)])
+        self.assertEqual(self.reply("a", 20, 2, 200), [(300, 20)])
+
+    def test_saved_sessions_are_private_and_do_not_pile_up(self):
+        for index in range(quota.KEPT_SESSIONS + 5):
+            self.reply(str(index), 1, index, 100)
+        store = app.claude_store()
+        sessions = json.loads(store.read_text())[str(self.home / ".claude")]["sessions"]
+        self.assertEqual(len(sessions), quota.KEPT_SESSIONS)
+        self.assertNotIn("0", sessions)
+        self.assertEqual(store.stat().st_mode & 0o777, 0o600)
 
     def test_window_that_has_not_started_replaces_the_previous_one(self):
         self.write_statusline(".claude", 90, NOW, NOW + MINUTE)
