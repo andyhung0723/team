@@ -1,0 +1,29 @@
+{
+  "name": "team",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lets Claude Code, Codex and the Antigravity CLI split development work on one machine",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    "./executor/*": "./src/executor/*",
+    "./test/executor-support.ts": "./test/executor-support.ts"
+  },
+  "scripts": {
+    "team": "node skills/team/scripts/team.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2"
+  }
+}

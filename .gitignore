@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+.DS_Store
+.env
+
+# herdr-app check 自動產生
+integrations/*/mods/*/gpui-kit.d.ts
+integrations/*/mods/*/jsconfig.json

@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Team Monitor",
+  "overlay": { "kind": "dialog", "width": 648, "height": 560 }
+}
