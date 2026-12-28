@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, sep } from 'node:path';
 import { z } from 'zod';
 import type { Account } from '../../../src/executor/accounts.ts';
 import { skillsDir } from './guide.ts';
@@ -70,21 +71,34 @@ function skillInPlugin(root: string, name: string) {
     .find((file) => existsSync(file));
 }
 
-function locate(name: string, { claude, codex }: Account) {
-  const folder = [claude, codex]
-    .map((home) => join(home, 'skills', name))
-    .find((path) => existsSync(join(path, 'SKILL.md')));
+/** 專案的內容可能是別人寫的，不能用連結把專案以外的資料夾開放給 Worker。 */
+const staysInside = (project: string, file: string) =>
+  realpathSync(file).startsWith(realpathSync(project) + sep);
+
+function locate(name: string, { claude, codex }: Account, project: string) {
+  const skillIn = (root: string) => join(root, 'skills', name, 'SKILL.md');
+  const file =
+    [claude, codex, join(homedir(), '.agents')].map(skillIn).find((path) => existsSync(path)) ??
+    [join(project, '.claude'), join(project, '.agents')]
+      .map(skillIn)
+      .find((path) => existsSync(path) && staysInside(project, path));
   // 帳號裡常常是連結，開放給 Worker 的要是真正的位置。
-  if (folder) return { path: join(realpathSync(folder), 'SKILL.md'), plugin: false };
+  if (file) return { path: join(realpathSync(dirname(file)), 'SKILL.md'), plugin: false };
   const path = [...claudePlugins(claude), ...codexPlugins(codex)]
     .map((root) => skillInPlugin(root, name))
     .find((file) => file !== undefined);
   return { path: path ?? null, plugin: path !== undefined };
 }
 
-/** 只在這個 profile 自己的資料夾裡找，別的 profile 有裝不算。 */
-export const locateSkills = (skills: ConfiguredSkill[], account: Account): LocatedSkill[] =>
-  skills.map((skill) => ({ ...skill, ...locate(skill.name, account) }));
+/**
+ * 先找這個 profile 的帳號，再找所有 Codex 帳號共用的 ~/.agents，最後找專案自己的。
+ * 只裝在別的 profile 不算。
+ */
+export const locateSkills = (
+  skills: ConfiguredSkill[],
+  account: Account,
+  project: string,
+): LocatedSkill[] => skills.map((skill) => ({ ...skill, ...locate(skill.name, account, project) }));
 
 const MAX_DESCRIPTION = 300;
 

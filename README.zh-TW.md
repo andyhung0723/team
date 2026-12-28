@@ -76,7 +76,7 @@ flowchart TB
 
 階段說明只寫做法，要用哪些 skill 全部由設定決定。這個 repo 不附其他 skill，沒設就一個都沒有，流程照樣走得完。
 
-你裝在 Claude Code 或 Codex 的 skill 都可以加，外掛裡的也行。用講的就好，例如「審查的時候都要看 code-review」「這個專案實作都要看 api-conventions，大家共用」。對應的指令：
+你裝在 Claude Code 或 Codex 的 skill 都可以加，外掛裡的、專案自己的 `.claude/skills` 和 `.agents/skills` 也行。用講的就好，例如「審查的時候都要看 code-review」「這個專案實作都要看 api-conventions，大家共用」。對應的指令：
 
 ```bash
 node skills/team/scripts/team.ts config skills                                  # 每個階段有哪些、哪一層加的、有沒有裝
@@ -112,11 +112,12 @@ node skills/team/scripts/team.ts guide implement                                
 ```bash
 git clone https://github.com/andyhung0723/team.git && cd team
 pnpm install
-ln -s "$PWD/skills/team" ~/.claude/skills/team   # Codex 換成 ~/.codex/skills/team
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team   # Claude Code
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team   # Codex
 node skills/team/scripts/team.ts doctor
 ```
 
-用 [Loadout](https://github.com/andyhung0723/agent-loadout) 管理 skill 的話，改成登記在它的設定檔。
+兩行 `ln` 只跑你有在用的那個。用 [Loadout](https://github.com/andyhung0723/agent-loadout) 管理 skill 的話，改成登記在它的設定檔。
 
 `doctor` 會列出找到的 CLI、目前的帳號與紀錄存放的位置，不會啟動模型。有設定要用但沒裝的列在 `missing`，照 `fix` 那一行貼上去就好。
 
@@ -298,7 +299,7 @@ Team 依 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 認出你用的是哪個帳號，W
 ## 已知限制
 
 - 核准和接受差異由主對話下指令，程式分不出是不是你說的。
-- `verify` 只檢查流程紀錄，不檢查工作目錄。通過審查之後又改了程式，要自己重新驗證。
+- `verify` 只能用在 `begin` 開始的任務，而且只檢查流程紀錄，不檢查工作目錄。通過審查之後又改了程式，要自己重新驗證。
 - hook 只認得 `/team solo` 與 `/team auto` 這種寫法。用口語說「接下來都自己做」時，由主對話依 SKILL.md 切換。
 - Codex 與 `agy` 的互動模式靠讀取它們的本機對話紀錄取得回報，紀錄格式改變時可能失效。
 - `begin --worktree` 準備到一半斷掉，要自己移除留下的 worktree 和分支，再重跑一次，見[排查](docs/runtime.md#排查)。

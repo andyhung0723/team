@@ -79,7 +79,7 @@ The full rules are in the [delivery guide](skills/team/stages/deliver.md). To ch
 
 The guides only describe how to work. Which skills to use is entirely up to your settings. This repo ships no other skills: with nothing set there are none, and the process still works.
 
-You can add any skill installed in Claude Code or Codex, including those from plugins. Just say so: "always use code-review when reviewing", or "everyone on this project should read api-conventions when implementing". The matching commands:
+You can add any skill installed in Claude Code or Codex, including those from plugins and the project's own `.claude/skills` and `.agents/skills`. Just say so: "always use code-review when reviewing", or "everyone on this project should read api-conventions when implementing". The matching commands:
 
 ```bash
 node skills/team/scripts/team.ts config skills                                  # skills per stage, which layer added them, whether they are installed
@@ -115,11 +115,12 @@ Team is used day to day on macOS. The automated tests run on Linux, but it has n
 ```bash
 git clone https://github.com/andyhung0723/team.git && cd team
 pnpm install
-ln -s "$PWD/skills/team" ~/.claude/skills/team   # for Codex, use ~/.codex/skills/team
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team   # Claude Code
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team   # Codex
 node skills/team/scripts/team.ts doctor
 ```
 
-If you manage skills with [Loadout](https://github.com/andyhung0723/agent-loadout), register it in the Loadout manifest instead.
+Run only the `ln` line for the client you use. If you manage skills with [Loadout](https://github.com/andyhung0723/agent-loadout), register it in the Loadout manifest instead.
 
 `doctor` lists the CLIs it found, the current account and where records are kept. It starts no model. Tools that are set but not installed appear under `missing`. Paste the line under `fix` to correct that.
 
@@ -302,7 +303,7 @@ Team recognizes the account from `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Workers us
 ## Known limits
 
 - The main conversation issues the approve and accept commands. The program can't tell whether you said so.
-- `verify` checks only the record of the process, not the working tree. If the code changes after review, verify it again yourself.
+- `verify` works only for tasks started with `begin`, and checks only the record of the process, not the working tree. If the code changes after review, verify it again yourself.
 - The hook recognizes only `/team solo` and `/team auto` in that form. If you say "do it yourself from now on", the main conversation switches by following SKILL.md.
 - In interactive mode, Codex and `agy` reports are read from their local conversation records, which can break if the format changes.
 - If `begin --worktree` is interrupted halfway, remove the leftover worktree and branch yourself, then run it again, see [troubleshooting](docs/runtime.md#排查).

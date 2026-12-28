@@ -22,7 +22,7 @@ import {
   suggestFix,
 } from './configure.ts';
 import { providers } from './models.ts';
-import { loadSettings, sharedConfigFile } from './settings.ts';
+import { loadSettings, projectRoot, sharedConfigFile } from './settings.ts';
 
 import {
   assertTeamAllowed,
@@ -174,7 +174,8 @@ async function main() {
   }
   if (values.shared) throw Error('--shared 僅適用於 config set、config reset 和 config skills');
   const settings = loadSettings(paths, cwd);
-  const skillsOf = (stage: Stage) => locateSkills(settings.skillsFor(stage), accountOf(profile));
+  const skillsOf = (stage: Stage) =>
+    locateSkills(settings.skillsFor(stage), accountOf(profile), projectRoot(cwd));
   if (command === 'guide') {
     if (positionals.length > 2) throw Error('guide [STAGE]');
     const stage = positionals[1] === undefined ? undefined : stageNamed(positionals[1]);
@@ -323,9 +324,13 @@ async function main() {
     return print(final);
   }
   if (command === 'verify') {
-    if (gate?.owner !== owner) throw Error('請用原 Commander Session 驗收');
-    if (gate?.status !== 'approved')
-      throw Error('尚未通過完整流程：' + (gate?.next?.phase ?? gate?.status ?? 'unknown'));
+    if (!gate)
+      throw Error(
+        `${task} 沒有用 begin，沒有流程紀錄可以核對。改看每個階段的回報、測試證據和實際差異`,
+      );
+    if (gate.owner !== owner) throw Error('請用原 Commander Session 驗收');
+    if (gate.status !== 'approved')
+      throw Error('尚未通過完整流程：' + (gate.next?.phase ?? gate.status));
     return print({ profile, task, workflow: gate });
   }
   const role = roleOf(command);

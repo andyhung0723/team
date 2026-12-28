@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { roles } from '../skills/team/scripts/config.ts';
 import { guideFile, stages as stageNames } from '../skills/team/scripts/guide.ts';
+import { workflow } from '../skills/team/scripts/workflow.ts';
 
 const skills = resolve(import.meta.dirname, '../skills');
 const skill = join(skills, 'team');
@@ -83,4 +84,19 @@ test('要別人核准的 repo，試用通過也不會自己合併', () => {
 
 test('驗證前先確認登入的是誰', () => {
   assert.match(read(join(stages, 'final-check.md')), /登入的是不是簡報給的測試帳號/);
+});
+
+test('輕量碰到方向不確定，說明和程式一樣改走標準', () => {
+  assert.equal(workflow('auto', ['light', 'ambiguous'], false).tier, 'standard');
+  const [direction] = read(join(stages, 'README.md')).match(/^3\. \*\*方向確不確定\*\*.*$/m)!;
+  assert.match(direction, /輕量.*改走標準/);
+  assert.doesNotMatch(direction, /不影響等級/);
+});
+
+test('審查規劃還沒有規格檔案時，審 Team 帶來的完整規劃', () => {
+  assert.match(read(join(stages, 'plan-review.md')), /還沒寫成檔案.*完整規劃/);
+});
+
+test('請使用者試用時，先說「試用通過」就會合併', () => {
+  assert.match(read(join(stages, 'deliver.md')), /停下來等試用.*「試用通過」.*合併/);
 });

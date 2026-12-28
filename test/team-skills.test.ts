@@ -337,3 +337,67 @@ test('說明不提公司和個人帳號，沒設 skill 也讀得懂，連結都�
   }
   assert.ok(existsSync(join(dirname(stagesDir), 'SKILL.md')));
 });
+
+test('Codex 共用資料夾和專案自己的 skill 也找得到，同名時用帳號裡的', (t) => {
+  const { ok, skills, install, write, git, home, project } = setup(t);
+  git('init', '-q');
+  const inProject = (folder: string, name: string) =>
+    write(join(project, folder, 'skills', name, 'SKILL.md'), skillFile(name));
+  install('shared-codex', '.agents');
+  install('both');
+  inProject('.claude', 'for-claude');
+  inProject('.agents', 'for-codex');
+  inProject('.claude', 'both');
+  const names = ['shared-codex', 'for-claude', 'for-codex', 'both'];
+  ok(['config', 'skills', 'add', 'review', ...names, '--shared']);
+
+  const [account, repo] = [realpathSync(home), realpathSync(project)];
+  const expected = [
+    `${account}/.agents/skills/shared-codex/SKILL.md`,
+    `${repo}/.claude/skills/for-claude/SKILL.md`,
+    `${repo}/.agents/skills/for-codex/SKILL.md`,
+    `${account}/.claude/skills/both/SKILL.md`,
+  ];
+  assert.deepEqual(
+    skills().review!.map(({ path }) => path),
+    expected,
+  );
+  const nested = join(project, 'packages/app');
+  mkdirSync(nested, { recursive: true });
+  assert.equal(listIn(ok(['guide', 'review'], nested)).length, 4, '在子目錄執行也一樣');
+  assert.deepEqual(ok(['config', 'skills'], nested).skills, skills());
+});
+
+test('專案裡的 skill 連到專案外面就不算，連到專案裡面可以', (t) => {
+  const { ok, skills, write, git, home, project } = setup(t);
+  git('init', '-q');
+  write(join(home, 'private/notes/SKILL.md'), skillFile('notes'));
+  write(join(project, '.claude/skills/file/README.md'), '');
+  symlinkSync(join(home, 'private/notes'), join(project, '.claude/skills/folder'));
+  symlinkSync(join(home, 'private/notes/SKILL.md'), join(project, '.claude/skills/file/SKILL.md'));
+  write(join(project, 'docs/inside/SKILL.md'), skillFile('inside'));
+  symlinkSync('../../docs/inside', join(project, '.claude/skills/inside'));
+  ok(['config', 'skills', 'add', 'review', 'folder', 'file', 'inside', '--shared']);
+  assert.deepEqual(
+    skills().review!.map(({ path }) => path),
+    [null, null, join(realpathSync(project), 'docs/inside/SKILL.md')],
+  );
+});
+
+test('Worker 拿得到專案的 skill，只另外開放專案以外的資料夾', (t) => {
+  const sandbox = createSandbox(t);
+  const { write } = createSettings(t);
+  write(join(sandbox.home, '.agents/skills/shared-codex/SKILL.md'), skillFile('shared-codex'));
+  write(join(sandbox.work, '.claude/skills/local/SKILL.md'), skillFile('local'));
+  const call = (...args: string[]) => sandbox.call(args, 'brief');
+  call('config', 'tools', 'claude');
+  call('config', 'skills', 'add', 'implement', 'shared-codex', 'local');
+  const { status, stderr } = call('implement', ...HEADLESS, '--task', 'demo');
+  assert.equal(status, 0, stderr);
+  assert.doesNotMatch(stderr, /沒有裝/);
+  const { args, stdin } = sandbox.received().at(-1)!;
+  assert.equal(listIn(stdin).length, 2);
+  const opened = args.filter((_, index) => args[index - 1] === '--add-dir');
+  const shared = join(realpathSync(sandbox.home), '.agents/skills/shared-codex');
+  assert.deepEqual(opened, [repoSkills, shared]);
+});

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ import collector as app
 import quota
 
 NOW = 1_800_000_000_000
+STATUSLINE = app.STATUSLINE
 MINUTE = 60_000
 
 
@@ -103,6 +105,27 @@ class Quota(unittest.TestCase):
         )
         os.utime(self.statusline, (at / 1000, at / 1000))
         app.track_claude()
+
+    def test_readme_statusline_is_private_and_written_where_the_panel_reads(self):
+        readme = (BASE / "README.md").read_text()
+        script = readme.split("```sh\n#!/usr/bin/env bash\n")[1].split("```")[0]
+        (self.home / ".cache/team-monitor").rmdir()
+        for value in ("first", "it's $(touch pwned) %s"):
+            done = subprocess.run(
+                ["/bin/bash", "-c", "umask 022\n" + script],
+                input=json.dumps(dict(session_id=value)),
+                env=dict(HOME=str(self.home), PATH="/usr/bin:/bin"),
+                cwd=self.home,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+            written = self.home / STATUSLINE.relative_to(Path.home())
+            self.assertEqual(json.loads(written.read_text()), dict(session_id=value))
+            self.assertEqual(written.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(written.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual([p.name for p in written.parent.iterdir()], [written.name])
+        self.assertFalse((self.home / "pwned").exists())
 
     def test_accounts_sharing_the_statusline_keep_their_own_numbers(self):
         self.claude_file(".claude-work/.claude.json", 17)

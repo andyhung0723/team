@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { candidates, roles, type Role, type Route } from '../skills/team/scripts/config.ts';
 import { flow, levels, stopsForApproval, type Level } from '../skills/team/scripts/flow.ts';
 
@@ -106,6 +108,21 @@ for (const readme of [chinese, english]) {
       if (order.complex) assert.equal(complex, listed(order.complex), `${names[role]}的複雜`);
       else assert.match(complex, same, `${names[role]}的複雜`);
     }
+  });
+
+  test(`${file} 的安裝指令在全新的家目錄也跑得起來`, (t) => {
+    const home = mkdtempSync(join(tmpdir(), 'team-readme-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const repo = resolve(import.meta.dirname, '..');
+    const install = read(file)
+      .split('\n')
+      .filter((line) => line.includes('ln -s'));
+    execFileSync('/bin/sh', ['-ec', install.join('\n')], { cwd: repo, env: { HOME: home } });
+    for (const folder of ['.claude/skills', '.agents/skills'])
+      assert.equal(
+        realpathSync(join(home, folder, 'team/SKILL.md')),
+        realpathSync(join(repo, 'skills/team/SKILL.md')),
+      );
   });
 
   test(`${file} 的等級步驟和流程定義一致`, () => {

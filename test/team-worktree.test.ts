@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -434,7 +435,7 @@ test('Claude 要信任的是主專案和 skill 所在的專案，說明怎麼做
   assert.ok(stderr.includes(`Claude 還沒信任 ${repo}、${teamRepo}，`), stderr);
   assert.ok(!stderr.includes(worktree('demo') + '，'));
   assert.ok(
-    stderr.includes(`cd "${teamRepo}" && CLAUDE_CONFIG_DIR="${join(home, '.claude-work')}" claude`),
+    stderr.includes(`cd '${teamRepo}' && CLAUDE_CONFIG_DIR='${join(home, '.claude-work')}' claude`),
     stderr,
   );
 
@@ -442,6 +443,32 @@ test('Claude 要信任的是主專案和 skill 所在的專案，說明怎麼做
   assert.match(call([...review, '--retry'], '簡報').stderr, /Claude 還沒信任 [^、]+，/);
   trust(repo, teamRepo);
   assert.doesNotMatch(call([...review, '--retry'], '簡報').stderr, /還沒信任/);
+});
+
+test('照貼信任的指令時，資料夾名稱裡的特殊字元不會被執行', (context) => {
+  const { root, home, env, call, succeed, claudeCalls } = createProject(context);
+  const folder = join(root, "$(touch pwned) `touch pwned` it's $HOME");
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'SKILL.md'), '---\nname: odd\ndescription: 測試\n---\n');
+  mkdirSync(join(home, '.claude-work/skills'), { recursive: true });
+  symlinkSync(folder, join(home, '.claude-work/skills/odd'));
+  writeFileSync(join(home, '.claude-work/.claude.json'), JSON.stringify({ projects: {} }));
+  succeed(['config', 'skills', 'add', 'review', 'odd']);
+  const review = ['review', '--task', 'demo', '--model', 'sonnet', '--runtime', 'interactive'];
+  const { stderr } = call(review, '簡報');
+  const pasted = stderr
+    .split('\n')
+    .find((line) => line.startsWith('cd ') && line.includes('pwned'));
+  assert.ok(pasted, stderr);
+  const { status, stderr: error } = spawnSync('/bin/sh', ['-c', pasted], {
+    cwd: root,
+    env: { ...env, CLAUDE_CONFIG_DIR: '' },
+    input: '',
+    encoding: 'utf8',
+  });
+  assert.equal(status, 0, error);
+  assert.equal(claudeCalls().at(-1)!.cwd, folder);
+  for (const place of [root, folder]) assert.equal(existsSync(join(place, 'pwned')), false);
 });
 
 test('簡報太長另外放檔案時，請使用者信任 Team 的紀錄資料夾，不是每次都不同的那一個', (context) => {

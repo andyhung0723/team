@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import type { z } from 'zod';
 import type { Account } from '../../../src/executor/accounts.ts';
 import type { locations } from '../../../src/executor/team-mode.ts';
+import { shellQuote } from '../../../src/workspace/shell-quote.ts';
 import {
   check,
   configKey,
@@ -20,6 +21,7 @@ import {
   layerFile,
   loadSettings,
   modelsFile,
+  projectRoot,
   readModels,
   readRoles,
   readShared,
@@ -229,7 +231,10 @@ export function configureSkills(
   const show = (settings: Settings, only = [...stages]) =>
     Object.fromEntries(
       only
-        .map((stage) => [stage, locateSkills(settings.skillsFor(stage), account)] as const)
+        .map(
+          (stage) =>
+            [stage, locateSkills(settings.skillsFor(stage), account, projectRoot(cwd))] as const,
+        )
         .filter(([, skills]) => skills.length),
     );
   if (!action) return { skills: show(loadSettings(paths, cwd)) };
@@ -283,5 +288,5 @@ export function suggestFix(
   if (!toolsSchema.safeParse(present).success)
     return '先安裝並登入 Claude Code 或 Codex，再跑一次 doctor';
   const flag = profile && profile !== 'auto' ? ` --profile ${profile}` : '';
-  return `node "${script}" config tools ${present.join(' ')}${flag}`;
+  return `node ${shellQuote(script)} config tools ${present.join(' ')}${flag}`;
 }

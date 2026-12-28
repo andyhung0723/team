@@ -49,7 +49,8 @@ export function createRouter(
         ...(skipped.length && { skipped }),
       };
     } catch (error) {
-      if (intent === 'auto' || !(error instanceof NoToolForRole)) throw error;
+      const commanderCanDo = error instanceof NoToolForRole && error.commanderCanDo;
+      if (intent === 'auto' || !commanderCanDo) throw error;
       return { ...policy, ...plan, stages: [], executor: 'commander', reason: error.message };
     }
   }

@@ -13,7 +13,7 @@ import quota
 from metrics import Cache, counts, digest, num
 
 HOME = Path.home()
-STATUSLINE = Path("/tmp/claude-statusline-input.json")
+STATUSLINE = HOME / ".cache/team-monitor/claude-statusline-input.json"
 DEFAULT_ACCOUNTS = {
     "default": {"claude": "~/.claude", "codex": "~/.codex"},
 }

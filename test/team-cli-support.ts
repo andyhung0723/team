@@ -80,6 +80,7 @@ if (stdin.endsWith('reject-fixture')) Object.assign(report,{verdict:'request_cha
 if (stdin.endsWith('pass-fixture')) Object.assign(report,{verdict:'pass',evidence:['unit tests passed']});
 if (stdin.endsWith('evidence-fixture')) Object.assign(report,{evidence:['pnpm test：12 過']});
 if (stdin.endsWith('plan-fixture')) Object.assign(report,{approach:'先做匯出',steps:[{title:'匯出',details:'a.ts'}],acceptance_criteria:['下載得到檔案']});
+if (stdin.endsWith('long-plan')) Object.assign(report,{approach:'先做匯出',steps:Array.from({length:40},(_,i)=>({title:'第 '+(i+1)+' 步',files:['a.ts'],details:'細節'.repeat(100)})),acceptance_criteria:['下載得到檔案'],risks:['舊資料沒有日期']});
 if (stdin.endsWith('checked-fixture')) Object.assign(report,{checks:[{item:'對比',result:'pass',evidence:'a.png'}],observations:[{issue:'按鈕太小',steps:'寬度 375'}],not_tried:[]});
 if (stdin.endsWith('approve-fixture')) Object.assign(report,{verdict:'approve',evidence:['contrast checked']});
 console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: ${JSON.stringify(SESSION_ID)}, model: 'claude-fable-5-2' }));

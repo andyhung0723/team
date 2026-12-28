@@ -48,7 +48,7 @@ node skills/team/scripts/team.ts config runtime reset --project
 
 已經允許過的指令可能不會再問，政策禁止的動作也可能連問都不問就失敗。
 
-Claude 的檔案工具只讀得到工作目錄。Team 另外開放這個 repo 的 `skills/`，和這個階段設定的 skill 真正所在的資料夾，並加上規則不讓檔案工具修改它們。外掛裡的 skill 不開放，因為 Worker 不載入外掛。互動模式的簡報加上說明超過一萬字時，Claude Code 只會給模型看前兩千字，所以改放在那次執行的 `brief/` 資料夾，要求 Worker 先讀完。
+Claude 的檔案工具只讀得到工作目錄。Team 另外開放這個 repo 的 `skills/`，和這個階段設定的 skill 真正所在的資料夾，並加上規則不讓檔案工具修改它們。外掛裡的 skill 不開放，因為 Worker 不載入外掛。專案自己的 skill 要真的放在專案裡，用連結指到專案外面的當作沒有裝，免得別人的 repo 藉此讓 Worker 讀到你其他資料夾。互動模式的簡報加上說明超過一萬字時，Claude Code 只會給模型看前兩千字，所以改放在那次執行的 `brief/` 資料夾，要求 Worker 先讀完。
 
 ### 核准方式
 

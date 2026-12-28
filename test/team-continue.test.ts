@@ -77,6 +77,35 @@ test('規劃完停下來等核准，核准後才派得出實作，只有原本�
   assert.equal(team.dispatch('implement', 'brief').workflow.next.role, 'review');
 });
 
+test('規格還沒寫成檔案之前，照規劃做的步驟都拿到完整的規劃，不是截斷的摘要', (t) => {
+  const team = setup(t);
+  const received = (role: string, input: string, ...flags: string[]) => {
+    team.dispatch(role, input, ...flags);
+    const lines = team.received().at(-1)!.stdin.split('\n');
+    const plan = lines.find((line) => line.startsWith('{') && line.includes('"approach"'));
+    return plan && JSON.parse(plan);
+  };
+  team.ok(['begin', '--signal', 'ambiguous', '--signal', 'design']);
+  assert.equal(received('plan', 'long-plan'), undefined, '第一次規劃，前面沒有東西');
+  const review = ['--model', 'opus'];
+  for (const [role, input, flags] of [
+    ['design', 'brief', []],
+    ['plan-review', 'reject-fixture', review],
+    ['plan', 'long-plan', ['--fresh']],
+    ['design', 'brief', []],
+    ['plan-review', 'approve-fixture', review],
+  ] as const) {
+    const plan = received(role, input, ...flags);
+    assert.equal(plan?.steps.length, 40, role);
+    assert.equal(plan.steps[39].title, '第 40 步');
+    assert.deepEqual(plan.acceptance_criteria, ['下載得到檔案']);
+    assert.deepEqual(plan.risks, ['舊資料沒有日期']);
+  }
+  team.ok(['continue', 'approve']);
+  assert.equal(received('implement', 'brief').steps.length, 40);
+  assert.equal(received('review', 'approve-fixture'), undefined, '審查看規格和差異');
+});
+
 test('第三次退回停下來，修正和接受都要寫原因，後面的步驟和驗收看得到', (t) => {
   const team = setup(t);
   team.ok(['begin', '--signal', 'light']);

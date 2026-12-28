@@ -8,6 +8,7 @@ import type { StartedRun } from '../../../src/executor/agent-runner.ts';
 import type { RunId } from '../../../src/executor/run-spec.ts';
 import { recordsRoot } from '../../../src/executor/team-mode.ts';
 import { canonical } from '../../../src/workspace/canonical.ts';
+import { shellQuote } from '../../../src/workspace/shell-quote.ts';
 import { save, type Role } from './config.ts';
 import { advance, type Gate } from './gate.ts';
 
@@ -45,11 +46,13 @@ async function remindToTrust({ provider, profile }: Job, { directory, terminalNa
     `${cli} 還沒信任 ${folders.join('、')}，Worker 停在信任畫面。請使用者在 Herdr 打開 ${terminalName}，選 ${option}，選完會自動繼續，不用重派。`,
   );
   if (provider === 'claude') {
-    const account = accountOf(profile).claude;
+    const account = shellQuote(accountOf(profile).claude);
     console.error(
       [
         '這樣選可能只算這一次。要以後都不問，請使用者自己在每個資料夾開一次 Claude，選信任再離開：',
-        ...folders.map((folder) => `cd "${folder}" && CLAUDE_CONFIG_DIR="${account}" claude`),
+        ...folders.map(
+          (folder) => `cd ${shellQuote(folder)} && CLAUDE_CONFIG_DIR=${account} claude`,
+        ),
       ].join('\n'),
     );
   }

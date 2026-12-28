@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { suggestFix } from '../skills/team/scripts/configure.ts';
 import { createSandbox, valueAfter } from './team-cli-support.ts';
 import { setup as createSettings } from './team-settings-support.ts';
 
@@ -115,6 +116,19 @@ test('工具設定選錯就拒絕，不改檔案，只對那個 profile 有效',
   ok(['config', 'tools', 'claude', 'claude']);
   assert.deepEqual(ok(['config', 'tools']).tools, ['claude']);
   assert.deepEqual(ok(['config', 'tools', '--profile', 'work']).tools, ['claude', 'codex', 'agy']);
+});
+
+test('挑錯的角色換不到別的模型就停下來，不會變成主對話自己審', (t) => {
+  const { ok, fail } = setup(t);
+  ok(['config', 'tools', 'codex']);
+  ok(['config', 'models', 'set', 'sol', 'codex', 'gpt-6.3-astra']);
+  assert.equal(ok(['route', 'implement']).executor, 'team');
+  for (const role of ['review', 'security', 'e2e'])
+    fail(['route', role], new RegExp(`${role} 沒有可用的模型.*config set ${role}.*自審`));
+  fail(['route', 'plan', '--complex'], /plan-review 沒有可用的模型/);
+  assert.equal(ok(['route', 'discuss']).executor, 'commander', '本來就由主對話做的照舊');
+  ok(['config', 'set', 'review', 'sol', 'high']);
+  assert.equal(ok(['route', 'review']).stages[0].alias, 'sol', '自己指定的照你的');
 });
 
 test('缺了工具做不了的角色，說明原因：討論由主對話做，繪圖在開始前就停', (t) => {
@@ -274,7 +288,7 @@ test('doctor 只列有設定要用但沒裝的工具，附上可以直接貼的�
   const before = doctor();
   assert.equal(before.status, 1);
   assert.deepEqual(before.missing, ['codex', 'agy']);
-  assert.match(before.fix, /team\.ts" config tools claude$/);
+  assert.match(before.fix, /team\.ts' config tools claude$/);
   assert.match(doctor('--profile', 'personal').fix, /config tools claude --profile personal$/);
 
   const stopped = sandbox.call(['review', '--task', 'demo'], 'brief');
@@ -297,6 +311,24 @@ test('doctor 只列有設定要用但沒裝的工具，附上可以直接貼的�
   assert.equal(after.status, 0);
   assert.deepEqual(after.missing, []);
   assert.equal(after.fix, undefined);
+});
+
+test('doctor 給的那一行照貼時，路徑裡的特殊字元不會被執行', (t) => {
+  const { write, home } = setup(t);
+  const script = join(home, "$(touch pwned) `touch pwned` it's $HOME", 'team.ts');
+  write(script, 'console.log(JSON.stringify(process.argv.slice(1)));');
+  const fix = suggestFix(script, { claude: '/bin/claude' }, ['codex'], 'work')!;
+  const pasted = spawnSync('/bin/sh', ['-c', fix], {
+    cwd: home,
+    env: { HOME: home, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
+    encoding: 'utf8',
+  });
+  assert.equal(pasted.status, 0, pasted.stderr);
+  assert.deepEqual(JSON.parse(pasted.stdout), [
+    script,
+    ...['config', 'tools', 'claude', '--profile', 'work'],
+  ]);
+  assert.equal(existsSync(join(home, 'pwned')), false);
 });
 
 test('連 hc 都沒有時，doctor 說 Herdr 要先裝', (t) => {

@@ -45,13 +45,15 @@ export interface Settings {
 export const toolsFile = (paths: Paths) => join(dirname(paths.globalConfig), 'tools.json');
 export const modelsFile = (paths: Paths) => join(dirname(paths.globalConfig), 'models.json');
 
-/** 在 git repo 裡就是 repo 根目錄的那一份，所以子資料夾、worktree 和 clone 都讀得到。 */
-export function sharedConfigFile(cwd: string) {
+export function projectRoot(cwd: string) {
   const start = resolve(cwd);
   let root = start;
   while (!existsSync(join(root, '.git')) && root !== dirname(root)) root = dirname(root);
-  return join(existsSync(join(root, '.git')) ? root : start, '.team', 'config.json');
+  return existsSync(join(root, '.git')) ? root : start;
 }
+
+/** 在 git repo 裡就是 repo 根目錄的那一份，所以子資料夾、worktree 和 clone 都讀得到。 */
+export const sharedConfigFile = (cwd: string) => join(projectRoot(cwd), '.team', 'config.json');
 
 export type Kind = 'roles' | 'skills';
 /** 個人的兩層各存一個檔案，專案共用的都在同一份裡。 */

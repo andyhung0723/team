@@ -117,13 +117,18 @@ export function limitation(role: Role, provider: Provider): string | undefined {
 
 /** 不是設定錯，是這個 profile 的工具做不了這個角色。 */
 export class NoToolForRole extends Error {
+  /** 主對話可以自己做。挑錯的角色不行，那樣就不是換人看了。 */
+  readonly commanderCanDo: boolean;
+
   constructor(role: Role, tools: Provider[]) {
     const remedies: Partial<Record<Role, string>> = {
       draw: '繪圖需要 Codex。從頭跑到尾時用 --without draw 拿掉這一步',
       discuss: '派出去討論需要 Claude 或 agy，改由主對話直接討論',
     };
-    const remedy = remedies[role] ?? `用 config set ${role} 指定一個有的模型`;
+    const independent = checks[role] ? '。這一步要換模型做，主對話自己看只能算自審' : '';
+    const remedy = remedies[role] ?? `用 config set ${role} 指定一個有的模型${independent}`;
     super(`${role} 沒有可用的模型，這個 profile 的工具有 ${tools.join('、')}。${remedy}`);
+    this.commanderCanDo = !checks[role];
   }
 }
 

@@ -69,17 +69,23 @@ herdr-app check "$PWD/mods/team-monitor" && python3 install.py
 ## 額度
 
 - 側欄最下方顯示目前 Session 所屬帳號的 5h 和 7d 已用比例，70% 起變色，85% 起轉紅。點一下開啟額度頁，列出 `accounts.json` 內的全部帳號和 AGY。沒有額度紀錄時不顯示該列。
-- Claude 取自各帳號 `.claude.json` 的 `cachedUsageUtilization`，並記住 `/tmp/claude-statusline-input.json` 中各帳號的數字。閒置的對話會重寫舊數字，所以同一個重置週期內取較大的值。後者要由你的 statusLine 指令寫入，做法在下面，沒有也能運作。Codex 取自最近 3 份 rollout 的 `rate_limits`。兩者都只在該帳號有使用時更新，卡片會標示更新時間。
+- Claude 取自各帳號 `.claude.json` 的 `cachedUsageUtilization`，並記住 `~/.cache/team-monitor/claude-statusline-input.json` 中各帳號的數字。閒置的對話會重寫舊數字，所以同一個重置週期內取較大的值。後者要由你的 statusLine 指令寫入，做法在下面，沒有也能運作。Codex 取自最近 3 份 rollout 的 `rate_limits`。兩者都只在該帳號有使用時更新，卡片會標示更新時間。
 - AGY 沒有本機紀錄，僅在額度頁開啟時執行 `agy -p /usage`，間隔至少 5 分鐘，也可手動更新。這個指令不消耗 token。沒有安裝 `agy` 就不顯示。
 - 已過重置時間的視窗顯示 —，不沿用舊數字。
 - 不讀取登入憑證或 Keychain，也不直接呼叫各家的用量 API。上述紀錄格式沒有公開規格，CLI 改版後可能讀不到，此時只有額度顯示失敗。
 
-要讓 Claude 的額度和 Context 上限更即時，在每個 Claude 帳號的 statusLine 指令開頭存下 Claude Code 傳來的資料：
+要讓 Claude 的額度和 Context 上限更即時，在每個 Claude 帳號的 statusLine 指令開頭存下 Claude Code 傳來的資料。裡面有對話紀錄的位置和 Session ID，所以存成只有自己讀得到：
 
 ```sh
 #!/usr/bin/env bash
 input=$(cat)
-printf '%s' "$input" > /tmp/claude-statusline-input.json
+(
+  umask 077
+  cache="$HOME/.cache/team-monitor"
+  mkdir -p "$cache"
+  printf '%s' "$input" > "$cache/statusline.$$" &&
+    mv "$cache/statusline.$$" "$cache/claude-statusline-input.json"
+)
 # 後面接你原本的內容，從 "$input" 讀資料
 ```
 

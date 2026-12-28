@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -66,6 +66,24 @@ test('完成的執行：CLI 從標準輸入收到任務內容，原始輸出完�
     readFileSync(join(runDir, 'output.ndjson'), 'utf8').split('\n').filter(Boolean),
     fixtureLines('claude-2.1.347-done.ndjson'),
   );
+});
+
+test('執行紀錄只有自己讀得到', async (context) => {
+  const sandbox = createSandbox(context, {
+    output: 'claude-2.1.347-done.ndjson',
+    stderr: '錯誤輸出',
+  });
+  const { completion } = await runToCompletion(
+    createRunner(sandbox, new DirectTerminalHost()),
+    runRequest(sandbox),
+  );
+  const directory = join(sandbox.runsDir, completion.runId);
+  const modeOf = (path: string) => (statSync(path).mode & 0o777).toString(8);
+  assert.equal(modeOf(directory), '700');
+  const files = readdirSync(directory);
+  for (const file of ['spec.json', 'events.ndjson', 'output.ndjson', 'stderr.log', 'result.json'])
+    assert.ok(files.includes(file), file);
+  for (const file of files) assert.equal(modeOf(join(directory, file)), '600', file);
 });
 
 test('動作被拒絕、agent 回報 needs_decision：判定為需要人決定，並列出被拒的動作', async (context) => {

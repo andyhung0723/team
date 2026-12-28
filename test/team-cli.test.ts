@@ -667,7 +667,11 @@ test('單獨派實作只做那一次，不建立流程，可以再派', (context
     assert.equal(JSON.parse(r.stdout).workflow, undefined);
   }
   assert.equal(s.received().length, 2);
-  assert.match(s.call(['verify', '--task', 'once'], '').stderr, /尚未通過完整流程/);
+  for (const session of [[], ['--session', 'commander']])
+    assert.match(
+      s.call(['verify', '--task', 'once', ...session], '').stderr,
+      /once 沒有用 begin.*回報.*差異/,
+    );
 });
 
 test('begin 加減步驟，選錯就拒絕，不建立任務', (context) => {

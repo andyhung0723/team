@@ -19,6 +19,7 @@ import {
   withoutGitLocation,
   type WorkspaceInfo,
 } from './git.ts';
+import { shellQuote } from './shell-quote.ts';
 
 const SETUP_TIMEOUT_MS = 10 * 60_000;
 const TAIL_LINES = 20;
@@ -163,8 +164,6 @@ function runSetup(command: string, cwd: string, path: string, timeoutMs: number)
     });
   });
 }
-
-const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** 只用不強制的移除，git 拒絕或無法確認時就保留。 */
 async function discard(

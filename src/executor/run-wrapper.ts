@@ -13,7 +13,7 @@ import { createInterface } from 'node:readline';
 import type { AgentEvent, AgentEventBody } from './agent-event.ts';
 import { describeEvent } from './event-description.ts';
 import { providerFor } from './providers/provider.ts';
-import { RunDirectory } from './run-directory.ts';
+import { PRIVATE_FILE, RunDirectory } from './run-directory.ts';
 import { TeamTerminal } from './team-terminal.ts';
 import { judgeRun } from './verdict.ts';
 import { environmentForRun } from './team-environment.ts';
@@ -75,12 +75,12 @@ child.stdin.end(command.stdin);
 const outputLines = createInterface({ input: child.stdout });
 const outputDone = once(outputLines, 'close');
 outputLines.on('line', (line) => {
-  appendFileSync(runDirectory.outputPath, `${line}\n`);
+  appendFileSync(runDirectory.outputPath, `${line}\n`, PRIVATE_FILE);
   parser.parseLine(line).forEach(record);
 });
 
 child.stderr.on('data', (chunk: Buffer) => {
-  appendFileSync(runDirectory.stderrPath, chunk);
+  appendFileSync(runDirectory.stderrPath, chunk, PRIVATE_FILE);
   if (!terminal) process.stderr.write(chunk);
 });
 
@@ -133,7 +133,7 @@ setTimeout(() => process.exit(), EXIT_GRACE_MS).unref();
 
 function record(body: AgentEventBody): void {
   const event: AgentEvent = { seq: nextSeq++, at: new Date().toISOString(), ...body };
-  appendFileSync(runDirectory.eventsPath, `${JSON.stringify(event)}\n`);
+  appendFileSync(runDirectory.eventsPath, `${JSON.stringify(event)}\n`, PRIVATE_FILE);
 
   if (terminal) return terminal.record(event);
   const description = describeEvent(event);

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { runResultSchema, type RunResult } from './run-result.ts';
 import { runSpecSchema, type RunSpec } from './run-spec.ts';
 
+export const PRIVATE_FILE = { mode: 0o600 };
+
 /**
  * 一次執行的所有檔案。這個目錄就是控制面與包裝程式之間的介面：
  * 控制面寫 spec.json，包裝程式寫其餘的檔案。
@@ -14,6 +16,8 @@ import { runSpecSchema, type RunSpec } from './run-spec.ts';
  *   output.ndjson  CLI 的原始輸出，一行一筆，除錯與重新解析用
  *   stderr.log     CLI 的錯誤輸出
  *   result.json    CLI 結束後的結果，寫完整份才會出現
+ *
+ * 裡面有任務簡報和對話內容，所以只有自己讀得到。
  */
 export class RunDirectory {
   readonly path: string;
@@ -47,8 +51,8 @@ export class RunDirectory {
   }
 
   writeSpec(spec: RunSpec): void {
-    mkdirSync(this.path, { recursive: true });
-    writeFileSync(this.#specPath, toJsonFile(spec));
+    mkdirSync(this.path, { recursive: true, mode: 0o700 });
+    writeFileSync(this.#specPath, toJsonFile(spec), PRIVATE_FILE);
   }
 
   readSpec(): RunSpec {
@@ -60,12 +64,12 @@ export class RunDirectory {
   }
 
   writeReportSchema(schema: RunSpec['report_schema']): void {
-    writeFileSync(this.reportSchemaPath, toJsonFile(schema));
+    writeFileSync(this.reportSchemaPath, toJsonFile(schema), PRIVATE_FILE);
   }
 
   writeResult(result: RunResult): void {
     const temporaryPath = `${this.#resultPath}.tmp`;
-    writeFileSync(temporaryPath, toJsonFile(result));
+    writeFileSync(temporaryPath, toJsonFile(result), PRIVATE_FILE);
     renameSync(temporaryPath, this.#resultPath);
   }
 
