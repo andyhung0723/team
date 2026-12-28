@@ -2,6 +2,10 @@
 
 Changes you would notice when using Team. Before 1.0, any release may change settings, records or command output. Anything you have to act on is marked **Action needed**.
 
+## Unreleased
+
+- `SKILL.md` is about a third of its former length. The rules for delegation, start-to-finish tasks and settings moved to `skills/team/references/` and are read only when needed
+
 ## 0.1.0 - 2026-12-28
 
 First public version.

@@ -201,7 +201,7 @@ node skills/team/scripts/team.ts route auto --signal sensitive
 node skills/team/scripts/team.ts config show
 ```
 
-完整的指令與規則在 [SKILL.md](skills/team/SKILL.md)，權限、時限與排查方式在[執行細節](docs/runtime.md)。
+完整的規則從 [SKILL.md](skills/team/SKILL.md) 看起，少用的分成[派工](skills/team/references/dispatch.md)、[從頭跑到尾](skills/team/references/begin.md)和[設定](skills/team/references/settings.md)三份，模型用到才讀。權限、時限與排查方式在[執行細節](docs/runtime.md)。
 
 ### 從頭跑到尾
 
@@ -343,6 +343,7 @@ Team 依 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 認出你用的是哪個帳號，W
 | --------------------------- | -------------------------------------------- |
 | `skills/team`               | Skill、CLI、路由與流程關卡                   |
 | `skills/team/stages`        | 等級、階段和每個階段的做法                   |
+| `skills/team/references`    | 派工、從頭跑到尾和設定的規則                 |
 | `skills/team/templates`     | 核准頁的範本                                 |
 | `src/executor`              | 執行層：啟動各家 CLI、讀事件、判定結果       |
 | `src/workspace`             | 建立 worktree、複製檔案與準備環境            |

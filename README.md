@@ -205,7 +205,7 @@ node skills/team/scripts/team.ts route auto --signal sensitive
 node skills/team/scripts/team.ts config show
 ```
 
-All commands and rules are in [SKILL.md](skills/team/SKILL.md). Permissions, time limits and troubleshooting are in the [runtime details](docs/runtime.md).
+The rules start in [SKILL.md](skills/team/SKILL.md). Less common ones are in separate files for [delegation](skills/team/references/dispatch.md), [start-to-finish tasks](skills/team/references/begin.md) and [settings](skills/team/references/settings.md), which the model reads only when it needs them. Permissions, time limits and troubleshooting are in the [runtime details](docs/runtime.md).
 
 ### Start to finish
 
@@ -347,6 +347,7 @@ Team recognizes the account from `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Workers us
 | --------------------------- | ------------------------------------------------------------------- |
 | `skills/team`               | The skill, CLI, routing and process gates                           |
 | `skills/team/stages`        | Levels, stages and how to do each stage                             |
+| `skills/team/references`    | Rules for delegation, start-to-finish tasks and settings            |
 | `skills/team/templates`     | The approval page template                                          |
 | `src/executor`              | Execution layer: starts each CLI, reads events, decides the result  |
 | `src/workspace`             | Creates worktrees, copies files and prepares the environment        |

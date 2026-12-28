@@ -9,10 +9,13 @@ import { workflow } from '../skills/team/scripts/workflow.ts';
 const skills = resolve(import.meta.dirname, '../skills');
 const skill = join(skills, 'team');
 const stages = join(skill, 'stages');
+const references = join(skill, 'references');
 const read = (path: string) => readFileSync(path, 'utf8');
 
 /** 說明會整份帶進簡報，要留位置給這次的材料。 */
 const MAX_STAGE_LENGTH = 3_000;
+/** 每次用 Team 都會整份讀進去，少用的寫在 references。 */
+const MAX_SKILL_LENGTH = 4_500;
 
 test('每個 Team 角色都有階段說明，每份說明都列在索引', () => {
   const index = read(join(stages, 'README.md'));
@@ -26,13 +29,33 @@ test('每個 Team 角色都有階段說明，每份說明都列在索引', () =>
 test('說明裡的相對連結都指得到檔案', () => {
   const documents = [
     join(skill, 'SKILL.md'),
-    ...['stages', 'templates'].flatMap((folder) =>
+    ...['stages', 'templates', 'references'].flatMap((folder) =>
       readdirSync(join(skill, folder)).map((name) => join(skill, folder, name)),
     ),
   ];
   for (const document of documents)
     for (const [, target] of read(document).matchAll(/\]\((?!https?:|#)([^)#]+)[^)]*\)/g))
       assert.ok(existsSync(resolve(dirname(document), target!)), `${document} → ${target}`);
+});
+
+test('SKILL.md 只留每次都要用的，其他三份寫清楚什麼時候讀', () => {
+  const entry = read(join(skill, 'SKILL.md'));
+  assert.ok(entry.length <= MAX_SKILL_LENGTH, `SKILL.md 有 ${entry.length} 字元`);
+  const listed = [
+    ...entry.matchAll(/^\| \S.* \| `\$\{CLAUDE_SKILL_DIR\}\/references\/(\S+)` +\|$/gm),
+  ];
+  assert.deepEqual(listed.map(([, file]) => file).sort(), [
+    'begin.md',
+    'dispatch.md',
+    'settings.md',
+  ]);
+  assert.deepEqual(readdirSync(references).sort(), ['begin.md', 'dispatch.md', 'settings.md']);
+});
+
+test('Claude Code 只代換 SKILL.md 裡的變數，其他檔案不能用', () => {
+  for (const folder of ['stages', 'templates', 'references'])
+    for (const file of readdirSync(join(skill, folder)))
+      assert.doesNotMatch(read(join(skill, folder, file)), /\$\{CLAUDE_/, file);
 });
 
 test('程式認得的階段和說明的檔案一致', () => {
