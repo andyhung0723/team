@@ -133,7 +133,7 @@ sh scripts/team-hooks.sh print
 
 裝之前要知道兩件事：
 
-- 它會擋下 Claude Code 原生的 `Agent` 與 `Task`，所有專案都一樣，solo 模式也不例外。
+- 它會擋下 Claude Code 原生的 `Agent` 與 `Task`，所有專案都一樣，solo 模式也不例外。要還原看[解除安裝](#解除安裝)。
 - 設定檔壞掉，或 `CLAUDE_CONFIG_DIR` 對不到任何帳號時，訊息照樣送得出去，但那一輪不派工，主對話會先告訴你怎麼修。帳號的設定見[多個帳號](#多個帳號)。
 
 ### 每次開發都照流程走（選用）
@@ -146,6 +146,39 @@ sh scripts/team-hooks.sh print
 - 開發工作先用 team skill 定等級、挑階段，報一行再動手。進到每個階段前先讀那個階段的說明，solo 模式也一樣。
 - 派工只走 Team，不用原生的 subagent。
 ```
+
+## 更新與解除安裝
+
+### 更新
+
+```bash
+git pull && pnpm install                          # 在你 clone 的資料夾裡
+node skills/team/scripts/team.ts doctor
+python3 integrations/team-monitor/install.py      # 有用面板才要
+```
+
+先等執行中的 Worker 跑完。skill 是連到這個資料夾的連結，所以更新後所有專案立刻用新版，已經開著的對話可能還照舊的內容做。面板是複製過去的，要重裝。hook 只有搬過資料夾才要重新 `print`。
+
+`main` 是最新的版本。想固定在某一版，就切到那個 tag，例如 `git checkout v0.1.0`。每一版改了什麼看[更新紀錄](CHANGELOG.md)（英文）。
+
+### 解除安裝
+
+1. **先拿掉 hook：** 在 `~/.claude/settings.json` 的 `hooks` 裡，刪掉指令含有 `claude-hook.ts` 的三筆，再重開 Claude Code。沒拿掉之前，所有專案都還是用不了原生的 `Agent` 與 `Task`。用 Loadout 裝的，改成從它的設定檔移除 `team-claude` 和 `team-native-guard`。
+2. **你自己的規則：** 把「開發流程」那一段貼進 `CLAUDE.md` 或 `AGENTS.md` 的話，刪掉它。
+3. **面板和連結：** 在你 clone 的資料夾裡執行，沒裝過面板就跳過第一行。`rm` 只會刪掉連結。
+
+   ```bash
+   python3 integrations/team-monitor/install.py --remove
+   rm -f ~/.claude/skills/team ~/.agents/skills/team
+   ```
+
+4. **設定和紀錄：** 不會自動刪除，要不要刪由你決定。第一個裡面有你的簡報、回報和 session ID。
+   - `~/.local/share/claude-team`
+   - `~/.config/claude-team`
+   - `~/.cache/team-monitor` 和 `~/.config/herdr-app/backups/team-monitor-*`，還有為了面板加進 statusLine 腳本的那幾行
+5. **worktree：** 用 `begin --worktree` 開的任務，會留在專案旁邊的 `.worktrees`。移除之前，先在各個專案用 `git worktree list` 看過。
+
+最後刪掉你 clone 的資料夾。有好幾個帳號的話，每個帳號的資料夾都要做第 1、2 步，並刪掉連結。
 
 ## 使用
 
@@ -333,6 +366,8 @@ pnpm test
 每次 push 到 `main` 與每個 PR 都會在 GitHub Actions 跑同一組檢查，另外用 gitleaks 掃描整個 git 歷史。
 
 這個 repo 只放流程和派工。某個工具、語言或公司專用的 skill 不放這裡，由使用的人自己裝、自己設定。
+
+要回報問題或送修改，看[參與開發](CONTRIBUTING.md)（英文，用中文回報也可以）。安全性問題請照[安全政策](SECURITY.md)（英文）私下通報。
 
 ## 授權
 

@@ -38,7 +38,7 @@ flowchart TB
 It stops and waits for you at the red steps. Dashed stages run only when they apply.
 
 > [!NOTE]
-> This README is the only English document so far. The skill, stage guides, command output, `docs/runtime.md` and the Team Monitor panel are in Traditional Chinese. You can make requests in English, and [Workers can report in any language](#the-language-workers-report-in).
+> The skill, stage guides, command output, `docs/runtime.md` and the Team Monitor panel are in Traditional Chinese. This README and the files about contributing, security and changes are in English. You can make requests in English, and [Workers can report in any language](#the-language-workers-report-in).
 
 ## What you say, and what runs
 
@@ -136,7 +136,7 @@ This prints the settings for where the repo is. Merge `hooks` into `~/.claude/se
 
 Three things to know first:
 
-- It blocks Claude Code's native `Agent` and `Task` in every project, in solo mode too.
+- It blocks Claude Code's native `Agent` and `Task` in every project, in solo mode too. To undo that, see [Uninstall](#uninstall).
 - It matches phrases, in English and Traditional Chinese. English examples: "explain this project", "why does the build fail", "where is parseDate used", "compare zod and valibot", "review this PR", and requests that start with "add", "fix", "implement" or "refactor". For anything else it reminds the conversation to use the team skill if this is development work. `/team` always works.
 - If a settings file is broken, or `CLAUDE_CONFIG_DIR` matches no account, your message still goes through. Nothing is handed out that turn, and the main conversation tells you how to fix it. For account settings, see [Several accounts](#several-accounts).
 
@@ -150,6 +150,39 @@ Without the hook, or in Codex, the model decides from the skill's description wh
 - For development work, first use the team skill to pick a level and its stages, and say them in one line. Read a stage's guide before starting that stage, in solo mode too.
 - Delegate only through Team, never through native subagents.
 ```
+
+## Update and uninstall
+
+### Update
+
+```bash
+git pull && pnpm install                          # in the folder you cloned
+node skills/team/scripts/team.ts doctor
+python3 integrations/team-monitor/install.py      # only if you use the panel
+```
+
+Let running Workers finish first. The skill is a link into this folder, so the new version applies to every project at once, and conversations that are already open may still follow the old text. The panel is a copy, so install it again. The hook needs a new `print` only if you moved the folder.
+
+`main` is the newest version. To stay on a release, check out its tag, for example `git checkout v0.1.0`. What changed is in the [changelog](CHANGELOG.md).
+
+### Uninstall
+
+1. **Hook, first:** in `~/.claude/settings.json`, delete the three entries under `hooks` whose command contains `claude-hook.ts`, then restart Claude Code. Native `Agent` and `Task` stay blocked in every project until you do. If Loadout installed it, remove `team-claude` and `team-native-guard` from the manifest instead.
+2. **Your own rules:** delete the "Development process" section if you pasted it into `CLAUDE.md` or `AGENTS.md`.
+3. **Panel and links:** run these in the folder you cloned. Skip the first line if you never installed the panel. `rm` removes only the links.
+
+   ```bash
+   python3 integrations/team-monitor/install.py --remove
+   rm -f ~/.claude/skills/team ~/.agents/skills/team
+   ```
+
+4. **Settings and records:** these stay until you delete them. The first one holds your briefs, reports and session IDs.
+   - `~/.local/share/claude-team`
+   - `~/.config/claude-team`
+   - `~/.cache/team-monitor` and `~/.config/herdr-app/backups/team-monitor-*`, plus the lines you added to your statusLine script for the panel
+5. **Worktrees:** tasks started with `begin --worktree` leave theirs in `.worktrees` next to the project. Check `git worktree list` in each project before you remove any.
+
+Then delete the folder you cloned. With several accounts, repeat steps 1 and 2 and remove the link in each account's folder.
 
 ## Use
 
@@ -337,6 +370,8 @@ The tests use fake CLIs and spend no model quota. If `hc` is installed, a few of
 GitHub Actions runs the same checks on every push to `main` and every PR, and scans the whole git history with gitleaks.
 
 This repo holds only the process and the delegation. Skills for a particular tool, language or company don't belong here. Install and set those up yourself.
+
+To report a problem or send a change, see [Contributing](CONTRIBUTING.md). Report security problems privately, as described in the [security policy](SECURITY.md).
 
 ## License
 

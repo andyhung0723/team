@@ -2,6 +2,9 @@ node_modules/
 __pycache__/
 .DS_Store
 .env
+.env.*
+!.env.example
+.claude/settings.local.json
 
 # herdr-app check 自動產生
 integrations/*/mods/*/gpui-kit.d.ts

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { candidates, roles, type Role, type Route } from '../skills/team/scripts/config.ts';
@@ -110,19 +110,24 @@ for (const readme of [chinese, english]) {
     }
   });
 
-  test(`${file} 的安裝指令在全新的家目錄也跑得起來`, (t) => {
+  test(`${file} 的安裝指令在全新的家目錄也跑得起來，解除安裝只拿掉連結`, (t) => {
     const home = mkdtempSync(join(tmpdir(), 'team-readme-'));
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const repo = resolve(import.meta.dirname, '..');
-    const install = read(file)
-      .split('\n')
-      .filter((line) => line.includes('ln -s'));
-    execFileSync('/bin/sh', ['-ec', install.join('\n')], { cwd: repo, env: { HOME: home } });
-    for (const folder of ['.claude/skills', '.agents/skills'])
-      assert.equal(
-        realpathSync(join(home, folder, 'team/SKILL.md')),
-        realpathSync(join(repo, 'skills/team/SKILL.md')),
-      );
+    const runLines = (command: string) => {
+      const lines = read(file)
+        .split('\n')
+        .filter((line) => line.includes(command));
+      execFileSync('/bin/sh', ['-ec', lines.join('\n')], { cwd: repo, env: { HOME: home } });
+    };
+    const skill = join(repo, 'skills/team/SKILL.md');
+    const links = ['.claude', '.agents'].map((client) => join(home, client, 'skills/team'));
+    runLines('ln -s');
+    for (const link of links)
+      assert.equal(realpathSync(join(link, 'SKILL.md')), realpathSync(skill));
+    runLines('rm -f');
+    assert.deepEqual(links.filter(existsSync), []);
+    assert.ok(existsSync(skill));
   });
 
   test(`${file} 的等級步驟和流程定義一致`, () => {

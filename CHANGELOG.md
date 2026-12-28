@@ -1,0 +1,16 @@
+# Changelog
+
+Changes you would notice when using Team. Before 1.0, any release may change settings, records or command output. Anything you have to act on is marked **Action needed**.
+
+## 0.1.0 - 2026-12-28
+
+First public version.
+
+- Levels and stages for development work, with one guide per stage used by the main conversation and by Workers
+- Delegation to Claude Code, Codex and `agy` through Herdr, with fallback models for the tools you don't have
+- Start-to-finish tasks with enforced order, approval stops and limited automatic fixes
+- Settings per account, per shared project and per personal project for models, tools, skills and report language
+- Optional Claude Code hook for automatic routing
+- Optional Team Monitor panel for Herdr
+
+Released with macOS 27.0, Node 24.24, Herdr 0.1.21, Claude Code 2.1.358 and Codex 0.180.0. Other versions may work but have not been tried.
