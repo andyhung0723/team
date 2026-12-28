@@ -280,7 +280,7 @@ node skills/team/scripts/team.ts config show                               # 每
 }
 ```
 
-裡面指定的模型你沒有，就略過那一條，用你自己的設定，並列在 `skipped`。
+裡面指定的模型你沒有，就略過那一條，改用你這個帳號的設定，沒設定就用內建的，並列在 `skipped`。
 
 ### Worker 用什麼語言回報
 

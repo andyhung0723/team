@@ -284,7 +284,7 @@ Later layers win:
 }
 ```
 
-If it names a model you don't have, that entry is skipped, your own setting is used, and it is listed under `skipped`.
+If it names a model you don't have, that entry is skipped and listed under `skipped`. Your account setting is used instead, or the built-in default if you have none.
 
 ### The language Workers report in
 
