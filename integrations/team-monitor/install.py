@@ -1,20 +1,15 @@
 """Install or remove only the Team Monitor blocks, preserving unrelated layout edits."""
 
 import argparse
-from contextlib import closing
 from datetime import datetime
 import json
 from pathlib import Path
-import sqlite3
+import sys
 from tempfile import NamedTemporaryFile
 
 NAME = "team-monitor"
-LEGACY_NAME = "session-usage"
-LEGACY_CACHE = "herdr-usage"
-DATABASE = "usage-v1.sqlite"
-OLD_PANEL = "enhanced-agent-context"
-OLD_ACTION = "mod.open:" + OLD_PANEL
-NEW_ACTION = "mod.open:" + NAME
+OPEN_ACTION = "mod.open:" + NAME
+CLONE = """herdr-app do layout.clone '{"name":"main","as":"my-layout"}'"""
 SIDEBAR_BLOCK = dict(
     id=NAME,
     type="block",
@@ -23,7 +18,6 @@ SIDEBAR_BLOCK = dict(
     min=146,
     resizable=False,
 )
-# 沿用舊 Agent 面板的 id，右側按鈕和每個 Workspace 記住的選擇才接得上
 PANEL_BLOCK = dict(
     id="context", type="block", content=dict(mod=NAME, props=dict(place="panel"))
 )
@@ -44,20 +38,6 @@ FILES = (
 )
 # Herdr 會在每個 mod 目錄自動產生的檔案
 GENERATED = ("jsconfig.json", "gpui-kit.d.ts")
-REPLACED = {
-    LEGACY_NAME: FILES + GENERATED,
-    OLD_PANEL: GENERATED
-    + (
-        "mod.json",
-        "main.js",
-        "collector.js",
-        "collector.py",
-        "corner-down-right.svg",
-        "refresh.svg",
-        "target.svg",
-        "x.svg",
-    ),
-}
 
 
 def write(path, data):
@@ -67,10 +47,29 @@ def write(path, data):
     Path(temp.name).replace(path)
 
 
-def removals(directory, names=FILES + GENERATED):
-    if directory.is_symlink():
-        raise ValueError("請先確認符號連結 " + str(directory))
-    targets = [directory / name for name in names]
+def read(path):
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def target_layout(home, name):
+    """要裝的版面。Herdr 啟動時會還原內建的版面，所以只裝在使用者自己的。"""
+    name = name or read(home / "shared.json").get("layout", "main")
+    path = home / "layouts" / (name + ".json")
+    if "layout:" + name in read(home / "installed.json"):
+        raise ValueError(
+            f"{name} 是 Herdr 內建的版面，重新啟動就會還原。先複製一份再重跑：\n{CLONE}"
+        )
+    if not path.exists():
+        raise ValueError("找不到版面 " + name)
+    if not find(find(read(path), "sidebar") or {}, "sidebar-lists"):
+        raise ValueError(
+            f"版面 {name} 沒有 sidebar-lists，放不下面板。可以改用內建的 main 複製一份：\n{CLONE}"
+        )
+    return path
+
+
+def removals(directory):
+    targets = [directory / name for name in FILES + GENERATED]
     return {target: None for target in targets if target.exists()}
 
 
@@ -82,7 +81,7 @@ def find(node, identity):
 
 
 def place(items, block, owned, remove):
-    """換掉原位置上的舊面板，沒有就加在最後。"""
+    """已經裝過就在原位置更新，沒有就加在最後。"""
     ours = [i for i, item in enumerate(items) if owned(item)]
     kept = [item for i, item in enumerate(items) if i not in ours]
     if not remove:
@@ -92,20 +91,18 @@ def place(items, block, owned, remove):
 
 def update_sidebar(layout, remove):
     sidebar = find(layout, "sidebar")
-    if not sidebar or not find(sidebar, "sidebar-lists"):
-        raise ValueError("main-popup 缺少 sidebar-lists")
-    owned = lambda item: item.get("id") in (NAME, LEGACY_NAME)
-    sidebar["children"] = place(sidebar["children"], SIDEBAR_BLOCK, owned, remove)
+    if sidebar and "children" in sidebar:
+        owned = lambda item: item.get("id") == NAME
+        sidebar["children"] = place(sidebar["children"], SIDEBAR_BLOCK, owned, remove)
 
 
 def update_panel(layout, remove):
     """沒有右側面板，或 context 已經是別人的面板，就不動。"""
     stack = find(layout, "panel-body")
-    if not stack:
+    if not stack or "children" not in stack:
         return
     mod = lambda item: (item.get("content") or {}).get("mod")
-    ours = (NAME,) if remove else (NAME, OLD_PANEL)
-    owned = lambda item: item.get("id") == "context" and mod(item) in ours
+    owned = lambda item: item.get("id") == "context" and mod(item) == NAME
     items = stack["children"]
     if any(item.get("id") == "context" and not owned(item) for item in items):
         return
@@ -114,56 +111,52 @@ def update_panel(layout, remove):
         stack["active"] = stack["children"][0]["id"]
 
 
-def update_keys(path, remove):
-    """快捷鍵跟著換到新面板，移除時一起拿掉。"""
-    if not path.exists():
-        return {}
-    original = path.read_bytes()
-    sections = json.loads(original)
-    for keys in sections.values():
-        if not isinstance(keys, dict):
-            continue
-        for key, action in list(keys.items()):
-            if remove and action == NEW_ACTION:
-                del keys[key]
-            elif not remove and action == OLD_ACTION:
-                keys[key] = NEW_ACTION
-    if sections == json.loads(original):
-        return {}
-    if path.is_symlink():
-        raise ValueError("請先確認符號連結 " + str(path))
-    return {path: encode(sections)}
+def remove_keys(path):
+    """拿掉指向面板的快捷鍵。"""
+    sections = read(path)
+    kept = {
+        name: (
+            {key: action for key, action in keys.items() if action != OPEN_ACTION}
+            if isinstance(keys, dict)
+            else keys
+        )
+        for name, keys in sections.items()
+    }
+    return {path: encode(kept)} if kept != sections else {}
 
 
 def encode(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def install(home, remove=False, dry_run=False):
-    path = home / "layouts/main-popup.json"
-    original = path.read_bytes()
-    layout = json.loads(original)
-    update_sidebar(layout, remove)
-    update_panel(layout, remove)
+def install(home, name=None, remove=False, dry_run=False):
+    paths = (
+        sorted((home / "layouts").glob("*.json"))
+        if remove
+        else [target_layout(home, name)]
+    )
     destination = home / "mods" / NAME
     changes = {}
-    if remove:
-        changes.update(removals(destination))
-    else:
-        for name in FILES:
-            target = destination / name
-            source = (SOURCE / name).read_bytes()
-            if target.is_symlink() or destination.is_symlink() or path.is_symlink():
-                raise ValueError("請先確認符號連結 " + str(target))
+    if not remove:
+        for file in FILES:
+            target = destination / file
+            source = (SOURCE / file).read_bytes()
             if source != (target.read_bytes() if target.exists() else None):
                 changes[target] = source
-    if layout != json.loads(original):
-        changes[path] = encode(layout)
-    changes.update(update_keys(home / "keys.json", remove))
-    # 版面改用新面板之後才刪舊檔，Herdr 不會讀到缺檔的 mod
-    for name, files in REPLACED.items():
-        if name == LEGACY_NAME or not remove:
-            changes.update(removals(home / "mods" / name, files))
+    originals = {path: path.read_bytes() for path in paths}
+    for path, original in originals.items():
+        layout = json.loads(original)
+        update_sidebar(layout, remove)
+        update_panel(layout, remove)
+        if layout != json.loads(original):
+            changes[path] = encode(layout)
+    # 版面不再用面板之後才刪檔，Herdr 不會讀到缺檔的 mod
+    if remove:
+        changes.update(remove_keys(home / "keys.json"))
+        changes.update(removals(destination))
+    for target in (destination, *changes):
+        if target.is_symlink():
+            raise ValueError("請先確認符號連結 " + str(target))
     if not changes or dry_run:
         return list(changes)
     backup = (
@@ -173,8 +166,8 @@ def install(home, remove=False, dry_run=False):
     for target, data in old.items():
         if data is not None:
             write(backup / target.relative_to(home), data)
-    if original != path.read_bytes():
-        raise RuntimeError("版面已變更，請重試")
+    if any(path.read_bytes() != original for path, original in originals.items()):
+        raise ValueError("版面已變更，請重試")
     applied = []
     try:
         for target, data in changes.items():
@@ -190,37 +183,21 @@ def install(home, remove=False, dry_run=False):
             else:
                 write(target, old[target])
         raise
-    for directory in (destination, *(home / "mods" / name for name in REPLACED)):
-        if directory.exists() and not any(directory.iterdir()):
-            directory.rmdir()
+    if remove and destination.exists() and not any(destination.iterdir()):
+        destination.rmdir()
     return applied
-
-
-def copy_bindings(cache):
-    """沿用舊面板的手動綁定與統計。舊檔保留，移除與否由使用者決定。"""
-    old = cache / LEGACY_CACHE / DATABASE
-    new = cache / NAME / DATABASE
-    if new.exists() or not old.exists():
-        return
-    new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temp = new.with_suffix(".tmp")
-    temp.unlink(missing_ok=True)
-    temp.touch(mode=0o600)
-    with (
-        closing(sqlite3.connect(old)) as source,
-        closing(sqlite3.connect(temp)) as target,
-    ):
-        source.backup(target)
-    temp.replace(new)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", type=Path, default=Path.home() / ".config/herdr-app")
-    parser.add_argument("--remove", action="store_true")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--layout", help="要裝的版面，預設是 Herdr 目前用的")
+    target.add_argument("--remove", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if not args.remove and not args.dry_run:
-        copy_bindings(Path.home() / ".cache")
-    changed = install(args.home, args.remove, args.dry_run)
+    try:
+        changed = install(args.home, args.layout, args.remove, args.dry_run)
+    except ValueError as error:
+        sys.exit(str(error))
     print("\n".join(map(str, changed)) or "No changes")

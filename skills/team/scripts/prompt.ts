@@ -2,7 +2,7 @@ import { roles, type Role } from './config.ts';
 
 type Intent = Role | 'auto';
 
-/** 每一列是同一個意圖的中文和英文說法，由上往下比對。 */
+/** 每一列是同一個意圖的各種說法，由上往下比對。 */
 const keywords: [Intent, ...RegExp[]][] = [
   [
     'explore',
@@ -12,6 +12,8 @@ const keywords: [Intent, ...RegExp[]][] = [
   [
     'debug',
     /除錯|排查|追查|查.{0,10}(?:錯誤|為什麼|原因)|\bdebug\b|root cause/i,
+    /看.{0,8}(?:為什麼|怎麼回事)|為什麼.{0,20}(?:沒反應|不能|無法|沒辦法|失敗|壞|出錯|報錯|很慢|卡住|打不開|跑不起來|不見)/,
+    /(?:沒反應|打不開|跑不起來|壞掉|壞了|當掉|閃退|卡住|報錯|出錯|一片空白).{0,10}(?:看|查)/,
     /\b(?:find|figure) out why\b|\blook into why\b|\bwhat(?:'s| is) causing\b|\b(?:isn't|is not|doesn't|does not|won't|stopped) (?:work|respond|load|render|start)/i,
   ],
   [
@@ -22,6 +24,7 @@ const keywords: [Intent, ...RegExp[]][] = [
   [
     'research',
     /調研|研究|比較.{0,25}(?:方案|技術|框架|差異)|\bresearch\b/i,
+    /比較(?:一下|看看)?(?:這|那|兩|幾).{0,12}(?:做法|寫法|方式|工具|套件)/,
     /\bcompare\b.{0,40}\b(?:approaches|options|libraries|frameworks|tools)\b|\bcompare [\w.@/-]+ (?:and|with|to|vs\.?) [\w.@/-]+|\bpros and cons\b/i,
   ],
   ['security', /資安審查|安全審查|security review/i, /\bsecurity audit\b/i],
@@ -33,19 +36,24 @@ const keywords: [Intent, ...RegExp[]][] = [
   ['discuss', /討論|釐清需求|\bdiscuss\b/i, /\btalk (?:through|about)\b|\bbrainstorm\b/i],
   ['plan', /規劃|擬定計畫|\bplan\b/i],
   ['test', /補測試|跑測試|執行測試|\brun tests\b/i],
-  [
-    'auto',
-    /^(?:好[，, ]*)?(?:幫我|請)?(?:開始實作|實作|小改|局部修改|重構|修正|修復|新增|implement\b|refactor\b)/i,
-  ],
 ];
 
 const politely =
-  /^(?:(?:please|can you|could you|help me|let's|i (?:want|need)(?: you)? to|i'd like(?: you)? to)\s+)+/i;
+  /^(?:(?:please|can you|could you|help me|let's|i (?:want|need)(?: you)? to|i'd like(?: you)? to)\s+|好[，, ]*|請|麻煩|幫我)+/i;
 
-/** 英文看開頭的動詞，要比關鍵字先看，不然「implement a search box」會變成搜尋。 */
+/** 開頭就說要做什麼的，比關鍵字先看，不然「實作搜尋功能」會變成搜尋。 */
 const requests: [Intent, RegExp][] = [
   ['test', /^(?:add|write|run)\s+(?:[\w-]+\s+){0,2}tests?\b/i],
   ['auto', /^(?:implement|refactor|fix|add|build an?|make an? (?:small|minor|quick|tiny))\s/i],
+  [
+    'auto',
+    /^(?:開始實作|實作|小改|局部修改|重構|修正|修復|新增)(?!.*(?:討論|釐清需求|規劃|擬定計畫))/,
+  ],
+  [
+    'auto',
+    /^(?:在.{1,12}|這裡|這邊|.{0,8}(?:頁|畫面|上面|下面|旁邊))?(?:加上|加個|加一個|多一個)(?!.*(?:[嗎？?]|會不會|要不要))/,
+  ],
+  ['auto', /^照.{0,8}(?:需求|規格|設計稿|文件|PRD|issue).{0,6}(?:做|實作|開發|改)/i],
 ];
 
 const symptom =

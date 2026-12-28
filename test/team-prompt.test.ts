@@ -62,6 +62,40 @@ test('英文的一般問答和 git 操作不當成開發工作', () => {
     assert.equal(classifyPrompt(prompt).intent, undefined, prompt);
 });
 
+test('中文說症狀、要加東西、照需求做，都認得出來', () => {
+  const chinese: Record<string, string[]> = {
+    debug: ['這個沒反應，幫我看為什麼', '為什麼匯出會失敗', '登入頁打不開，幫我看一下'],
+    research: ['比較一下這兩種做法', '比較這幾個套件'],
+    auto: [
+      '這裡加一個篩選',
+      '幫我在訂單頁加上匯出按鈕',
+      '照這份需求做出來',
+      '實作搜尋功能',
+      '新增審查程式的頁面',
+    ],
+  };
+  for (const [intent, prompts] of Object.entries(chinese))
+    for (const prompt of prompts) assert.equal(classifyPrompt(prompt).intent, intent, prompt);
+});
+
+test('中文的問句和同意，不當成開發工作', () => {
+  for (const prompt of [
+    '你覺得要在上面加個聊天功能嗎？',
+    '這裡加一個篩選會不會太慢？',
+    '為什麼會有兩套？',
+    '都照你建議',
+    '有沒有比較好的做法',
+    '這樣比較快',
+    '接著上次做',
+  ])
+    assert.equal(classifyPrompt(prompt).intent, undefined, prompt);
+});
+
+test('開頭是實作但其實要先討論或規劃，照後面說的', () => {
+  assert.equal(classifyPrompt('實作之前先討論一下').intent, 'discuss');
+  assert.equal(classifyPrompt('重構先規劃就好').intent, 'plan');
+});
+
 test('英文說法認得出規模和風險', () => {
   const signals = (prompt: string) => classifyPrompt(prompt).signals;
   assert.deepEqual(signals('Make a small change to the footer'), ['light']);

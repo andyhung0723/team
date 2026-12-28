@@ -66,7 +66,7 @@ const pages = { flow: '流程', usage: '用量', environment: '環境', quota: '
 /** 這兩頁的內容要多讀幾個檔案，打開時才要。 */
 const extras = { environment: 'environment', quota: 'quotas' };
 const WINDOW = { width: 648, height: 560 };
-/** 沿用舊 Agent 面板的節點，右側的按鈕和記住的選擇才接得上。 */
+/** 安裝程式放在 panel-body 裡的節點。 */
 const PANEL_NODE = 'context';
 const PADDING = 12;
 /** exec 自己 10 秒會逾時，但有時不會回來，不能一直等。 */

@@ -56,6 +56,16 @@ test('說明不叫人執行要另外裝的用字檢查，由設定的 skill 決�
   assert.match(read(join(stages, 'final-check.md')), /設定了查用字的 skill/);
 });
 
+test('說明不指定規格的語言，也不寫某個人才有的檔案和工作項目層級', () => {
+  for (const folder of ['stages', 'templates'])
+    for (const file of readdirSync(join(skill, folder)))
+      assert.doesNotMatch(
+        read(join(skill, folder, file)),
+        /用中文|附上中文|中文的長度|REVIEW-RULES|\.work\/|Story|--schema full/,
+        file,
+      );
+});
+
 test('使用者自己的規則也蓋過說明，和專案的不一樣時照專案', () => {
   const index = read(join(stages, 'README.md'));
   assert.match(index, /CLAUDE\.md.*蓋過這裡的做法.*照專案/);

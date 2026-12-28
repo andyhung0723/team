@@ -27,13 +27,13 @@
 
 拆完列一張清單給使用者核准，一塊一行：做完能做什麼、等級、要等哪一塊、會動到哪些畫面和資料表。兩塊都不用等對方，動到的東西也沒有重疊，就標「可以同時做」，照 [parallel.md](parallel.md) 開。詳細規格只寫接下來的一兩塊，因為試完前面的，後面常常會變，清單也跟著改。
 
-清單上寫明要建在哪裡，核准後才建：用 Jira 的是 Story 底下的 Task，用 GitHub 的是一張 issue。repo 裡不另存一份。
+清單上寫明要建在哪裡，核准後才建。專案用什麼追工作就建在那裡，例如 Jira 或 GitHub issue，層級照專案的慣例。repo 裡不另存一份。
 
 每一塊各自合併進主分支。還不能給使用者用的放在開關後面，預設關，清單的最後一塊是移除開關。要用長期的 release 分支，就寫原因。
 
 ## 主對話寫成規格
 
-- **專案有 `openspec/`**：用 openspec-propose 開變更，已經有的用 openspec-update-change。寫提案、規格和任務。完整等級再加設計、測試計畫和復原步驟：專案有 `full` 格式就用 `openspec new change <變更> --schema full` 開，沒有就寫在 `design.md`。過了 `openspec validate <變更> --strict` 才拿給使用者看。
+- **專案有 `openspec/`**：用 openspec-propose 開變更，已經有的用 openspec-update-change。寫提案、規格和任務。完整等級再加設計、測試計畫和復原步驟：專案的 `openspec/schemas/` 有包含這些的格式就用 `openspec new change <變更> --schema <格式>` 開，沒有就寫在 `design.md`。過了 `openspec validate <變更> --strict` 才拿給使用者看。
 - **沒有 OpenSpec**：同樣的內容寫在 issue 或 PR 說明。
 - **輕量**：改到規格寫過的行為才開變更。修 bug 寫一個能重現的情境，小功能寫一到三個，放在 PR 說明。
 
@@ -43,7 +43,7 @@
 
 情境就是驗收條件，後面的測試、審查和最後驗證都照它做。
 
-- 用中文寫 WHEN／THEN，標題格式和 SHALL 這類關鍵字留英文。寫使用者或呼叫端看得到的結果，不寫按哪個按鈕，也不寫內部怎麼做。
+- WHEN／THEN 用使用者的語言寫，標題格式和 SHALL 這類關鍵字留英文。寫使用者或呼叫端看得到的結果，不寫按哪個按鈕，也不寫內部怎麼做。
 - 除了正常走完，每條規則再想五種情況：
   1. 沒有權限，或資料不合格
   2. 空的，或剛好到上限

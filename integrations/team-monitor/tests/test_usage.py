@@ -1,4 +1,3 @@
-from contextlib import closing
 from pathlib import Path
 import json
 import os
@@ -9,19 +8,9 @@ import unittest
 from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(BASE), str(BASE / "mods/team-monitor")]
+sys.path.insert(0, str(BASE / "mods/team-monitor"))
 import collector as app
 import quota
-from install import (
-    FILES,
-    GENERATED,
-    NEW_ACTION,
-    OLD_ACTION,
-    OLD_PANEL,
-    PANEL_BLOCK,
-    copy_bindings,
-    install,
-)
 
 ID = "11111111-2222-4333-8444-555555555555"
 OTHER = ID.replace("1", "2")
@@ -553,7 +542,9 @@ class Usage(unittest.TestCase):
 
     def test_without_settings_there_is_one_unnamed_account(self):
         self.accounts.unlink()
-        write(self.root / f".codex/sessions/2026/01/01/rollout-date-{ID}.jsonl", codex(5))
+        write(
+            self.root / f".codex/sessions/2026/01/01/rollout-date-{ID}.jsonl", codex(5)
+        )
         self.assertEqual(list(app.accounts()), ["default"])
         self.assertEqual(app.root("claude", "default"), self.root / ".claude")
         self.fg["argv"] = ["codex", "resume", ID]
@@ -626,159 +617,3 @@ class Usage(unittest.TestCase):
         self.assertEqual([f["task"] for f in flows], ["started", "planned"])
         node = flows[0]["nodes"][0]
         self.assertEqual((node["state"], node["effort"]), ("running", "high"))
-
-    def layout(self, *blocks):
-        path = self.root / "layouts/main-popup.json"
-        write(
-            path,
-            dict(
-                children=[
-                    dict(id="sidebar", children=[dict(id="sidebar-lists"), *blocks])
-                ]
-            ),
-        )
-        return path
-
-    def blocks(self, path):
-        return [x["id"] for x in app.read(path)["children"][0]["children"]]
-
-    def test_every_module_is_installed(self):
-        source = BASE / "mods/team-monitor"
-        files = {p.name for p in source.glob("[!.]*.*") if p.is_file()}
-        self.assertEqual(set(FILES), files - set(GENERATED))
-
-    def test_install(self):
-        layout = self.layout()
-        original = app.read(layout)
-        self.assertEqual(len(install(self.root, dry_run=True)), len(FILES) + 1)
-        self.assertFalse((self.root / "mods").exists())
-        install(self.root)
-        self.assertEqual(install(self.root), [])
-        self.assertEqual(
-            len(list(self.root.glob("backups/*/layouts/main-popup.json"))), 1
-        )
-        install(self.root, remove=True)
-        self.assertEqual(app.read(layout), original)
-        self.assertFalse((self.root / "mods/team-monitor").exists())
-
-    def test_install_replaces_the_old_panel(self):
-        layout = self.layout(dict(id="session-usage"), dict(id="footer"))
-        old = self.root / "mods/session-usage"
-        for name in ("main.js", "jsconfig.json"):
-            write(old / name, dict(old=True))
-        install(self.root)
-        self.assertEqual(
-            self.blocks(layout), ["sidebar-lists", "team-monitor", "footer"]
-        )
-        self.assertFalse(old.exists())
-        self.assertEqual(len(list(self.root.glob("backups/*/mods/session-usage/*"))), 2)
-        self.assertEqual(install(self.root), [])
-
-    def right_panel(self, *children, active="todo"):
-        path = self.layout()
-        layout = app.read(path)
-        stack = dict(id="panel-body", type="stack", active=active)
-        stack["children"] = [dict(id="files"), *children, dict(id="todo")]
-        panel = dict(id="panel", size=dict(px=440), children=[stack])
-        layout["children"].append(panel)
-        write(path, layout)
-        return path
-
-    def stack(self, path):
-        return app.read(path)["children"][1]["children"][0]
-
-    def test_agent_panel_takes_the_place_of_the_old_one(self):
-        old = dict(id="context", type="block", content=dict(mod=OLD_PANEL))
-        layout = self.right_panel(old, active="context")
-        folder = self.root / "mods" / OLD_PANEL
-        for name in ("main.js", "collector.js", "target.svg"):
-            write(folder / name, dict(old=True))
-        keys = {"global": {"ctrl-b a": OLD_ACTION, "cmd-t": "tab.new"}}
-        write(self.root / "keys.json", keys)
-        install(self.root)
-        self.assertEqual(
-            [x["id"] for x in self.stack(layout)["children"]],
-            ["files", "context", "todo"],
-        )
-        self.assertEqual(self.stack(layout)["children"][1], PANEL_BLOCK)
-        self.assertEqual(self.stack(layout)["active"], "context")
-        self.assertFalse(folder.exists())
-        self.assertEqual(
-            app.read(self.root / "keys.json")["global"],
-            {"ctrl-b a": NEW_ACTION, "cmd-t": "tab.new"},
-        )
-        backups = {p.name for p in self.root.glob("backups/**/*") if p.is_file()}
-        self.assertLessEqual(
-            {"main.js", "collector.js", "target.svg", "keys.json"}, backups
-        )
-        self.assertEqual(install(self.root), [])
-        install(self.root, remove=True)
-        self.assertEqual(
-            [x["id"] for x in self.stack(layout)["children"]], ["files", "todo"]
-        )
-        self.assertEqual(self.stack(layout)["active"], "files")
-        self.assertEqual(
-            app.read(self.root / "keys.json")["global"], {"cmd-t": "tab.new"}
-        )
-
-    def test_agent_panel_is_added_when_there_was_none(self):
-        layout = self.right_panel()
-        install(self.root)
-        self.assertEqual(self.stack(layout)["children"][-1], PANEL_BLOCK)
-        self.assertEqual(self.stack(layout)["active"], "todo")
-
-    def test_someone_elses_context_panel_is_left_alone(self):
-        mine = dict(id="context", type="block", content=dict(mod="mine"))
-        layout = self.right_panel(mine)
-        install(self.root)
-        self.assertIn(mine, self.stack(layout)["children"])
-        self.assertNotIn(PANEL_BLOCK, self.stack(layout)["children"])
-        install(self.root, remove=True)
-        self.assertIn(mine, self.stack(layout)["children"])
-
-    def test_remove_does_not_touch_an_old_panel_still_in_use(self):
-        old = dict(id="context", type="block", content=dict(mod=OLD_PANEL))
-        layout = self.right_panel(old)
-        script = write(self.root / "mods" / OLD_PANEL / "main.js", dict(old=True))
-        self.assertEqual(install(self.root, remove=True), [])
-        self.assertIn(old, self.stack(layout)["children"])
-        self.assertTrue(script.exists())
-
-    def test_failed_install_puts_everything_back(self):
-        old = dict(id="context", type="block", content=dict(mod=OLD_PANEL))
-        layout = self.right_panel(old)
-        script = write(self.root / "mods" / OLD_PANEL / "main.js", dict(old=True))
-        keys = write(self.root / "keys.json", {"global": {"ctrl-b a": OLD_ACTION}})
-        before = {p: p.read_bytes() for p in (layout, script, keys)}
-        real = Path.unlink
-
-        def fail(path, *args, **kwargs):
-            if path == script:
-                raise OSError("busy")
-            real(path, *args, **kwargs)
-
-        with patch.object(Path, "unlink", fail), self.assertRaises(OSError):
-            install(self.root)
-        self.assertEqual({p: p.read_bytes() for p in before}, before)
-        self.assertFalse((self.root / "mods/team-monitor/main.js").exists())
-
-    def test_install_keeps_files_it_does_not_own(self):
-        self.layout(dict(id="session-usage"))
-        note = write(self.root / "mods/session-usage/notes.txt", dict(mine=True))
-        install(self.root)
-        self.assertTrue(note.exists())
-
-    def test_bindings_move_once(self):
-        cache = self.root / ".cache"
-        with closing(app.Cache(cache / "herdr-usage").db) as db, db:
-            db.execute("CREATE TABLE bindings(id TEXT, selection TEXT)")
-            db.execute("INSERT INTO bindings VALUES ('a', 'work/x')")
-        copy_bindings(cache)
-        with closing(app.Cache(cache / "team-monitor").db) as db, db:
-            self.assertEqual(
-                db.execute("SELECT * FROM bindings").fetchall(), [("a", "work/x")]
-            )
-            db.execute("DELETE FROM bindings")
-        copy_bindings(cache)
-        with closing(app.Cache(cache / "team-monitor").db) as db:
-            self.assertEqual(db.execute("SELECT * FROM bindings").fetchall(), [])

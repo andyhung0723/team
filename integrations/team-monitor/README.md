@@ -1,21 +1,29 @@
 # Team Monitor
 
-在本機 Herdr 的 `main-popup` 左側清單下方加入 146 px 的面板，Workspace 和 Activity 共用。面板只留目前對話的摘要：帳號、模型和 effort、進行中的 Team 流程、Context、本輪用量和帳號額度。點哪一列就在視窗打開那一頁。版面有右側面板時，右側的 Agent 面板是同一套四頁：流程、用量、環境、額度，並跟著選取的對話切換。使用 Python 3.9+ 標準函式庫，無需伺服器或額外的模型呼叫。
+在本機 Herdr 的左側清單下方加入 146 px 的面板，Workspace 和 Activity 共用。面板只留目前對話的摘要：帳號、模型和 effort、進行中的 Team 流程、Context、本輪用量和帳號額度。點哪一列就在視窗打開那一頁。版面有右側面板時，右側的 Agent 面板是同一套四頁：流程、用量、環境、額度，並跟著選取的對話切換。使用 Python 3.9+ 標準函式庫，無需伺服器或額外的模型呼叫。
 
 ## 安裝
 
-在這個目錄執行下列指令。安裝會備份被覆蓋的檔案至 `~/.config/herdr-app/backups/team-monitor-*`。Herdr 支援即時載入。若未出現，確認使用的是 main-popup，並檢查 Herdr 的 layout.error 和模組錯誤。
+面板裝在你自己的版面。Herdr 內建的版面重新啟動就會還原，還在用內建的 `main` 就先複製一份，Herdr 會直接切過去：
+
+```sh
+herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
+```
+
+再到這個目錄執行：
 
 ```sh
 python3 install.py --dry-run
 herdr-app check "$PWD/mods/team-monitor" && python3 install.py
 ```
 
-更新時重跑相同指令。Team 更新流程之後也要重裝一次，舊的面板不認得新的狀態。若裝過舊版 Session Usage，安裝時會在原位置換成 Team Monitor、移除舊檔並複製手動綁定，舊快取 `~/.cache/herdr-usage` 會保留，確認無誤後可自行刪除。
+預設裝在 Herdr 目前用的版面，要裝別的就加 `--layout 名稱`。版面要有 `sidebar` 和裡面的 `sidebar-lists`，內建的只有 `main` 有。被覆蓋的檔案會備份到 `~/.config/herdr-app/backups/team-monitor-*`。裝完 Herdr 會直接載入，沒出現就檢查 Herdr 的 layout.error 和模組錯誤。
 
-右側面板放在 `panel-body` 的 `context`。原本是 `enhanced-agent-context` 時在原位置換掉，移除它的檔案，指向它的快捷鍵改成 `mod.open:team-monitor`。沒有 `context` 就加在最後，已經是別的面板或沒有 `panel-body` 就不動。
+更新時重跑相同指令。Team 更新流程之後也要重裝一次，舊的面板不認得新的狀態。
 
-`python3 install.py --remove` 僅移除面板、模組檔案和指向它的快捷鍵，保留其他版面修改。要清除所有綁定和統計快取，可在移除後刪除 `~/.cache/team-monitor`。
+版面有 `panel-body` 時，右側面板放在它的 `context`。已經有別的面板叫這個名字就不動。內建的分頁列只有 Files 和 Changes 的按鈕，叫不出右側面板，這時從側欄打開視窗，四頁都在裡面。
+
+`python3 install.py --remove` 移除每個版面裡的面板、模組檔案和指向它的快捷鍵，保留其他版面修改。要清除所有綁定和統計快取，可在移除後刪除 `~/.cache/team-monitor`。
 
 ## 目前的對話
 
@@ -61,10 +69,25 @@ herdr-app check "$PWD/mods/team-monitor" && python3 install.py
 ## 額度
 
 - 側欄最下方顯示目前 Session 所屬帳號的 5h 和 7d 已用比例，70% 起變色，85% 起轉紅。點一下開啟額度頁，列出 `accounts.json` 內的全部帳號和 AGY。沒有額度紀錄時不顯示該列。
-- Claude 取自各帳號 `.claude.json` 的 `cachedUsageUtilization`，並記住 `/tmp/claude-statusline-input.json` 中各帳號的數字。閒置的對話會重寫舊數字，所以同一個重置週期內取較大的值。後者要由自己的 statusLine 指令寫入，沒有也能運作。Codex 取自最近 3 份 rollout 的 `rate_limits`。兩者都只在該帳號有使用時更新，卡片會標示更新時間。
+- Claude 取自各帳號 `.claude.json` 的 `cachedUsageUtilization`，並記住 `/tmp/claude-statusline-input.json` 中各帳號的數字。閒置的對話會重寫舊數字，所以同一個重置週期內取較大的值。後者要由你的 statusLine 指令寫入，做法在下面，沒有也能運作。Codex 取自最近 3 份 rollout 的 `rate_limits`。兩者都只在該帳號有使用時更新，卡片會標示更新時間。
 - AGY 沒有本機紀錄，僅在額度頁開啟時執行 `agy -p /usage`，間隔至少 5 分鐘，也可手動更新。這個指令不消耗 token。沒有安裝 `agy` 就不顯示。
 - 已過重置時間的視窗顯示 —，不沿用舊數字。
 - 不讀取登入憑證或 Keychain，也不直接呼叫各家的用量 API。上述紀錄格式沒有公開規格，CLI 改版後可能讀不到，此時只有額度顯示失敗。
+
+要讓 Claude 的額度和 Context 上限更即時，在每個 Claude 帳號的 statusLine 指令開頭存下 Claude Code 傳來的資料：
+
+```sh
+#!/usr/bin/env bash
+input=$(cat)
+printf '%s' "$input" > /tmp/claude-statusline-input.json
+# 後面接你原本的內容，從 "$input" 讀資料
+```
+
+還沒有 statusLine，就把上面存成 `~/.claude/statusline.sh`，再加進那個帳號的 `settings.json`：
+
+```json
+{ "statusLine": { "type": "command", "command": "bash ~/.claude/statusline.sh" } }
+```
 
 ## 用量
 
