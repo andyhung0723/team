@@ -82,13 +82,15 @@ The guides only describe how to work. Which skills to use is entirely up to your
 You can add any skill installed in Claude Code or Codex, including those from plugins and the project's own `.claude/skills` and `.agents/skills`. Just say so: "always use code-review when reviewing", or "everyone on this project should read api-conventions when implementing". The matching commands:
 
 ```bash
-node skills/team/scripts/team.ts config skills                                  # skills per stage, which layer added them, whether they are installed
+node skills/team/scripts/team.ts config skills
 node skills/team/scripts/team.ts config skills add review code-review
 node skills/team/scripts/team.ts config skills add implement api-conventions --shared
 node skills/team/scripts/team.ts config skills remove review code-review
-node skills/team/scripts/team.ts config skills reset implement                  # clear this layer, with the same flags
-node skills/team/scripts/team.ts guide implement                                # print the guide and the skills for this stage
+node skills/team/scripts/team.ts config skills reset implement --shared
+node skills/team/scripts/team.ts guide implement
 ```
+
+`config skills` alone lists the skills of each stage, which layer added them and whether they are installed. `reset` clears one layer, so give it the same flags you used to add. `guide` prints the guide and the skills of one stage.
 
 Stage names are the file names of the [stage guides](skills/team/stages/README.md): understanding a project is `explore`, the final check is `final-check`.
 
@@ -115,12 +117,12 @@ Team is used day to day on macOS. The automated tests run on Linux, but it has n
 ```bash
 git clone https://github.com/andyhung0723/team.git && cd team
 pnpm install
-mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team   # Claude Code
-mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team   # Codex
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team
 node skills/team/scripts/team.ts doctor
 ```
 
-Run only the `ln` line for the client you use. If you manage skills with [Loadout](https://github.com/andyhung0723/agent-loadout), register it in the Loadout manifest instead.
+The `~/.claude` line is for Claude Code and the `~/.agents` line is for Codex. Run only the ones you use. If you manage skills with [Loadout](https://github.com/andyhung0723/agent-loadout), register it in the Loadout manifest instead.
 
 `doctor` lists the CLIs it found, the current account and where records are kept. It starts no model. Tools that are set but not installed appear under `missing`. Paste the line under `fix` to correct that.
 
@@ -155,13 +157,20 @@ Without the hook, or in Codex, the model decides from the skill's description wh
 
 ### Update
 
+In the folder you cloned:
+
 ```bash
-git pull && pnpm install                          # in the folder you cloned
+git pull && pnpm install
 node skills/team/scripts/team.ts doctor
-python3 integrations/team-monitor/install.py      # only if you use the panel
 ```
 
-Let running Workers finish first. The skill is a link into this folder, so the new version applies to every project at once, and conversations that are already open may still follow the old text. The panel is a copy, so install it again. The hook needs a new `print` only if you moved the folder.
+If you use the panel, install it again too, because it is a copy:
+
+```bash
+python3 integrations/team-monitor/install.py
+```
+
+Let running Workers finish first. The skill is a link into this folder, so the new version applies to every project at once, and conversations that are already open may still follow the old text. The hook needs a new `print` only if you moved the folder.
 
 `main` is the newest version. To stay on a release, check out its tag, for example `git checkout v0.1.0`. What changed is in the [changelog](CHANGELOG.md).
 
@@ -221,10 +230,12 @@ Asking Team to run something from start to finish creates a task with `begin` an
 Team assumes you have all of `claude`, `codex` and `agy`. If one is missing, say so once, and every role picks from what you have:
 
 ```bash
-node skills/team/scripts/team.ts config tools claude         # only Claude
+node skills/team/scripts/team.ts config tools claude
 node skills/team/scripts/team.ts config tools claude codex
-node skills/team/scripts/team.ts config tools reset          # back to all three
+node skills/team/scripts/team.ts config tools reset
 ```
+
+List every tool you have. The first line is for having only Claude, and `reset` goes back to all three.
 
 You need at least one of `claude` and `codex`, because `agy` is read-only. Only two things become unavailable: without Codex there is no drawing, and with only Codex the main conversation handles discussions. Claude Workers have no browser, so without Codex the main conversation operates the pages in the final check.
 
@@ -253,15 +264,19 @@ Checking roles skip the model they are checking: plan review skips the one that 
 Just say so, for example "use carbon for reviews in this project, for everyone". The matching commands:
 
 ```bash
-node skills/team/scripts/team.ts config set review carbon high             # this account
-node skills/team/scripts/team.ts config set review carbon high --project   # this project, only you
-node skills/team/scripts/team.ts config set review carbon high --shared    # this project, everyone
-node skills/team/scripts/team.ts config reset review                       # undo, with the same flags
-node skills/team/scripts/team.ts config models set mini codex gpt-6.3-mini # add an alias, or change the model of a built-in one
-node skills/team/scripts/team.ts config show                               # what each role uses and which layer decided it
+node skills/team/scripts/team.ts config set review carbon high
+node skills/team/scripts/team.ts config set review carbon high --project
+node skills/team/scripts/team.ts config set review carbon high --shared
+node skills/team/scripts/team.ts config reset review
+node skills/team/scripts/team.ts config models set mini codex gpt-6.3-mini
+node skills/team/scripts/team.ts config show
 ```
 
-An alias is up to 6 lowercase letters and digits. The built-in ones are in [models.ts](skills/team/scripts/models.ts). A model you choose yourself is not subject to the skipping above, except that a plan can't be reviewed by the model that wrote it.
+- **Scope:** without a flag it applies to this account. `--project` is this project and only you, `--shared` is this project and everyone.
+- **Undo:** `config reset`, with the same flags you used to set it.
+- **Check:** `config show` lists what each role uses and which layer decided it.
+
+`config models set` adds an alias, or changes the model of a built-in one. An alias is up to 6 lowercase letters and digits. The built-in ones are in [models.ts](skills/team/scripts/models.ts). A model you choose yourself is not subject to the skipping above, except that a plan can't be reviewed by the model that wrote it.
 
 Later layers win:
 
@@ -291,10 +306,12 @@ If it names a model you don't have, that entry is skipped and listed under `skip
 By default, Workers use the language of the task brief. To fix it:
 
 ```bash
-node skills/team/scripts/team.ts config language "繁體中文（台灣）"   # this account
-node skills/team/scripts/team.ts config language English --project    # this project, only you
-node skills/team/scripts/team.ts config language reset                # undo, with the same flags
+node skills/team/scripts/team.ts config language "繁體中文（台灣）"
+node skills/team/scripts/team.ts config language English --project
+node skills/team/scripts/team.ts config language reset
 ```
+
+Without a flag it applies to this account, and `--project` is this project and only you. To undo, use `reset` with the same flags.
 
 This only affects what Workers report. The language of the main conversation follows your Claude Code or Codex settings. The stage guides and command output are only in Traditional Chinese for now.
 

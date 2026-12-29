@@ -69,6 +69,9 @@ const english: Readme = {
 
 const read = (file: string) => readFileSync(join(import.meta.dirname, '..', file), 'utf8');
 
+const commandBlocks = (text: string) =>
+  [...text.matchAll(/^ *```bash\n(.*?)^ *```/gms)].map(([, block]) => block!);
+
 function modelTable({ file, modelHeading, separator }: Readme) {
   const [, body] = read(file).match(new RegExp(`^### ${modelHeading}\\n(.*?)^#`, 'ms')) ?? [];
   assert.ok(body, `${file} 找不到「${modelHeading}」`);
@@ -144,16 +147,22 @@ for (const readme of [chinese, english]) {
   });
 }
 
+// macOS 預設的 zsh 不認得貼上的「# 註解」，會把它當成指令的參數
+for (const file of [chinese.file, english.file, 'docs/runtime.md']) {
+  test(`${file} 的指令裡沒有註解`, () => {
+    const blocks = commandBlocks(read(file));
+    assert.ok(blocks.length > 0);
+    for (const block of blocks) assert.doesNotMatch(block, /(^|\s)#\s/m);
+  });
+}
+
 test('兩份 README 的段落、指令和連結一致', () => {
   const outline = ({ file }: Readme) => {
     const text = read(file);
-    const commands = [...text.matchAll(/^```bash\n(.*?)^```/gms)].flatMap(([, block]) =>
-      block!.split('\n').map((line) => line.replace(/\s+#.*/, '')),
-    );
     const prose = text.replace(/^```.*?^```/gms, '');
     return {
       headings: [...prose.matchAll(/^#+(?= )/gm)].map(([level]) => level),
-      commands,
+      commands: commandBlocks(text),
       links: [...prose.matchAll(/\]\(([^)#][^)]*)\)/g)]
         .map(([, target]) => target!)
         .filter((target) => ![chinese.file, english.file].includes(target)),

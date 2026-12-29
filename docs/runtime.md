@@ -15,10 +15,12 @@ Worker 怎麼啟動、權限怎麼管、什麼時候會停下來。日常使用�
 用哪一種，依序看：單次的 `--runtime`、專案設定、帳號設定、預設值。
 
 ```bash
-node skills/team/scripts/team.ts config runtime                      # 目前的值與來源
-node skills/team/scripts/team.ts config runtime headless --project   # 只改這個專案
+node skills/team/scripts/team.ts config runtime
+node skills/team/scripts/team.ts config runtime headless --project
 node skills/team/scripts/team.ts config runtime reset --project
 ```
+
+第一行顯示目前的值與來源。加 `--project` 只改這個專案，不加是改這個帳號。
 
 執行失敗時不會自動換另一種重派。
 
@@ -64,10 +66,12 @@ Claude 的檔案工具只讀得到工作目錄。Team 另外開放這個 repo �
 依序看：單次的 `--approval`、專案設定、帳號設定、預設值。設定存在紀錄目錄的 `approval.json`，不會從 repo 裡讀。
 
 ```bash
-node skills/team/scripts/team.ts config approval                    # 目前的值與來源
-node skills/team/scripts/team.ts config approval manual --project   # 只改這個專案
+node skills/team/scripts/team.ts config approval
+node skills/team/scripts/team.ts config approval manual --project
 node skills/team/scripts/team.ts config approval reset --project
 ```
+
+第一行顯示目前的值與來源。加 `--project` 只改這個專案，不加是改這個帳號。
 
 `begin` 不接受 `--approval`，因為它不會記住。請在每次派工指定，或用 `config approval` 設定。
 
@@ -183,12 +187,13 @@ solo 只擋新的派工，不會停掉已經在跑的 Worker。
 ### 停下來之後怎麼接
 
 ```bash
-node skills/team/scripts/team.ts continue approve --task export-csv                       # 核准規格
-echo '補上分頁' | node skills/team/scripts/team.ts continue fix --task export-csv         # 再修一次
-echo '下個月就下架' | node skills/team/scripts/team.ts continue accept --task export-csv  # 接受差異，往下走
-node skills/team/scripts/team.ts continue --task export-csv                               # 接回斷掉的派工
+node skills/team/scripts/team.ts continue approve --task export-csv
+echo '補上分頁' | node skills/team/scripts/team.ts continue fix --task export-csv
+echo '下個月就下架' | node skills/team/scripts/team.ts continue accept --task export-csv
+node skills/team/scripts/team.ts continue --task export-csv
 ```
 
+- **選哪一個：** `approve` 核准規格，`fix` 再修一次，`accept` 接受差異往下走。什麼都不加是接回斷掉的派工。
 - **原因：** `fix` 和 `accept` 要寫原因，從 stdin 傳入，沒寫會拒絕。原因會帶給後面的階段，也記在 `workflow.decisions`，`verify` 時看得到是哪一步、為什麼。
 - **還有沒解決的意見時：** 不能直接 `approve`，要用 `accept` 寫下接受的原因。
 - **派工的程式斷掉：** `status` 會多一個 `interrupted: true`。`continue` 會接回原本那一次，不會另外派一個。斷掉期間 Worker 已經交出結果就直接採用；終端機不在又沒有結果就算失敗，可以重試。接回之後時限重新計算。
@@ -199,23 +204,23 @@ node skills/team/scripts/team.ts continue --task export-csv                     
 ## 在 worktree 裡工作
 
 ```bash
-node skills/team/scripts/team.ts begin --task export-csv --worktree              # 從目前的 HEAD 開始
-node skills/team/scripts/team.ts begin --task export-csv --worktree --base main  # 指定基準
+node skills/team/scripts/team.ts begin --task export-csv --worktree
+node skills/team/scripts/team.ts begin --task export-csv --worktree --base main
 ```
 
-要在主 repo 的根目錄執行。主對話與任務紀錄留在主專案，這個任務的 Worker 都在 worktree 裡工作，位置與分支記在 `status` 的 `workflow.workspace`。`--base` 只在本機找，不會 fetch。主目錄還沒 commit 的修改不會帶過去。
+要在主 repo 的根目錄執行。主對話與任務紀錄留在主專案，這個任務的 Worker 都在 worktree 裡工作，位置與分支記在 `status` 的 `workflow.workspace`。不加 `--base` 就從目前的 HEAD 開始。`--base` 只在本機找，不會 fetch。主目錄還沒 commit 的修改不會帶過去。
 
 設定只屬於這個專案，存在紀錄目錄的 `workspace.json`，不會從 repo 裡讀，因為 `setup` 會執行指令：
 
 ```bash
-node skills/team/scripts/team.ts config workspace        # 查看
+node skills/team/scripts/team.ts config workspace
 node skills/team/scripts/team.ts config workspace set <<'JSON'
 { "copy": [".env"], "setup": ["pnpm install"] }
 JSON
-node skills/team/scripts/team.ts config workspace reset  # 還原
+node skills/team/scripts/team.ts config workspace reset
 ```
 
-`set` 會整份取代，沒寫的欄位用預設值。`set` 與 `reset` 都可以加 `--dry-run`。
+第一行是查看，`reset` 是還原。`set` 會整份取代，沒寫的欄位用預設值。`set` 與 `reset` 都可以加 `--dry-run`。
 
 | 欄位     | 預設            | 內容                                                                                                            |
 | -------- | --------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -246,10 +251,12 @@ node skills/team/scripts/team.ts config workspace reset  # 還原
 無人值守的 Worker 會回報狀態：執行中是 `working`，完成是 `done`，需要決策或被退回是 `blocked`，失敗是 `error`。畫面不會顯示提示、模型訊息與工具參數，因為裡面可能有憑證。
 
 ```bash
-hc attach <terminalName>            # 接上去看，名稱在 status 裡
-hc read --lines 100 <terminalName>  # 只讀最後 100 行
-hc rm <terminalName>                # 看完之後清掉
+hc attach <terminalName>
+hc read --lines 100 <terminalName>
+hc rm <terminalName>
 ```
+
+`attach` 是接上去看，`read` 只讀最後 100 行，`rm` 是看完之後清掉。名稱在 `status` 裡。
 
 Worker 會掛在主對話的終端機底下。Codex 的指令由共用的背景 server 執行，環境變數裡的終端機可能早就關了，所以 Team 改用對話名稱去對 Herdr 的終端機標題。標題裡沒有對話名稱，或有兩個一樣的，就照環境變數，這時可能不會掛在主對話底下，用派工時印出的 `hc attach` 指令接上去。
 

@@ -79,13 +79,15 @@ flowchart TB
 你裝在 Claude Code 或 Codex 的 skill 都可以加，外掛裡的、專案自己的 `.claude/skills` 和 `.agents/skills` 也行。用講的就好，例如「審查的時候都要看 code-review」「這個專案實作都要看 api-conventions，大家共用」。對應的指令：
 
 ```bash
-node skills/team/scripts/team.ts config skills                                  # 每個階段有哪些、哪一層加的、有沒有裝
+node skills/team/scripts/team.ts config skills
 node skills/team/scripts/team.ts config skills add review code-review
 node skills/team/scripts/team.ts config skills add implement api-conventions --shared
 node skills/team/scripts/team.ts config skills remove review code-review
-node skills/team/scripts/team.ts config skills reset implement                  # 清掉這一層的設定，搭配同樣的旗標
-node skills/team/scripts/team.ts guide implement                                # 印出說明和這個階段的 skill
+node skills/team/scripts/team.ts config skills reset implement --shared
+node skills/team/scripts/team.ts guide implement
 ```
+
+只打 `config skills` 會列出每個階段有哪些 skill、哪一層加的、有沒有裝。`reset` 只清掉一層，加的時候用什麼旗標，清的時候就用一樣的。`guide` 會印出一個階段的說明和 skill。
 
 階段的名稱是[階段說明](skills/team/stages/README.md)的檔名，例如理解專案是 `explore`，最後驗證是 `final-check`。
 
@@ -112,12 +114,12 @@ node skills/team/scripts/team.ts guide implement                                
 ```bash
 git clone https://github.com/andyhung0723/team.git && cd team
 pnpm install
-mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team   # Claude Code
-mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team   # Codex
+mkdir -p ~/.claude/skills && ln -s "$PWD/skills/team" ~/.claude/skills/team
+mkdir -p ~/.agents/skills && ln -s "$PWD/skills/team" ~/.agents/skills/team
 node skills/team/scripts/team.ts doctor
 ```
 
-兩行 `ln` 只跑你有在用的那個。用 [Loadout](https://github.com/andyhung0723/agent-loadout) 管理 skill 的話，改成登記在它的設定檔。
+`~/.claude` 那行給 Claude Code，`~/.agents` 那行給 Codex，只跑你有在用的。用 [Loadout](https://github.com/andyhung0723/agent-loadout) 管理 skill 的話，改成登記在它的設定檔。
 
 `doctor` 會列出找到的 CLI、目前的帳號與紀錄存放的位置，不會啟動模型。有設定要用但沒裝的列在 `missing`，照 `fix` 那一行貼上去就好。
 
@@ -151,13 +153,20 @@ sh scripts/team-hooks.sh print
 
 ### 更新
 
+在你 clone 的資料夾裡執行：
+
 ```bash
-git pull && pnpm install                          # 在你 clone 的資料夾裡
+git pull && pnpm install
 node skills/team/scripts/team.ts doctor
-python3 integrations/team-monitor/install.py      # 有用面板才要
 ```
 
-先等執行中的 Worker 跑完。skill 是連到這個資料夾的連結，所以更新後所有專案立刻用新版，已經開著的對話可能還照舊的內容做。面板是複製過去的，要重裝。hook 只有搬過資料夾才要重新 `print`。
+有用面板的話要重新安裝，因為它是複製過去的：
+
+```bash
+python3 integrations/team-monitor/install.py
+```
+
+先等執行中的 Worker 跑完。skill 是連到這個資料夾的連結，所以更新後所有專案立刻用新版，已經開著的對話可能還照舊的內容做。hook 只有搬過資料夾才要重新 `print`。
 
 `main` 是最新的版本。想固定在某一版，就切到那個 tag，例如 `git checkout v0.1.0`。每一版改了什麼看[更新紀錄](CHANGELOG.md)（英文）。
 
@@ -217,10 +226,12 @@ node skills/team/scripts/team.ts config show
 預設當作 `claude`、`codex`、`agy` 三個都有。少了哪個，說一次就好，每個角色會從你有的裡面挑：
 
 ```bash
-node skills/team/scripts/team.ts config tools claude         # 只有 Claude
+node skills/team/scripts/team.ts config tools claude
 node skills/team/scripts/team.ts config tools claude codex
-node skills/team/scripts/team.ts config tools reset          # 回到三個都有
+node skills/team/scripts/team.ts config tools reset
 ```
+
+有的都要列出來。第一行是只有 Claude 的寫法，`reset` 會回到三個都有。
 
 `claude` 和 `codex` 至少要有一個，因為 `agy` 只能讀。做不了的只有兩件事：沒有 Codex 不能繪圖，只有 Codex 時討論改由主對話做。Claude 的 Worker 沒有瀏覽器，沒有 Codex 的話，最後驗證的畫面要由主對話操作。
 
@@ -249,15 +260,19 @@ node skills/team/scripts/team.ts config tools reset          # 回到三個都�
 用講的就可以，例如「這個專案的審查改用 carbon，大家共用」。對應的指令：
 
 ```bash
-node skills/team/scripts/team.ts config set review carbon high             # 這個帳號
-node skills/team/scripts/team.ts config set review carbon high --project   # 這個專案，只有你
-node skills/team/scripts/team.ts config set review carbon high --shared    # 這個專案，大家共用
-node skills/team/scripts/team.ts config reset review                       # 還原，搭配同樣的旗標
-node skills/team/scripts/team.ts config models set mini codex gpt-6.3-mini # 新增別名，或換掉內建別名的模型
-node skills/team/scripts/team.ts config show                               # 每個角色用什麼、是哪一層決定的
+node skills/team/scripts/team.ts config set review carbon high
+node skills/team/scripts/team.ts config set review carbon high --project
+node skills/team/scripts/team.ts config set review carbon high --shared
+node skills/team/scripts/team.ts config reset review
+node skills/team/scripts/team.ts config models set mini codex gpt-6.3-mini
+node skills/team/scripts/team.ts config show
 ```
 
-別名最多 6 個小寫英數字，內建的在 [models.ts](skills/team/scripts/models.ts)。自己指定的不受上面「跳過」的限制，只有審查規劃和規劃同一個模型時還是會擋。
+- **範圍：** 不加旗標是這個帳號。`--project` 是這個專案、只有你，`--shared` 是這個專案、大家共用。
+- **還原：** `config reset`，設定時用什麼旗標就加一樣的。
+- **查看：** `config show` 會列出每個角色用什麼、是哪一層決定的。
+
+`config models set` 可以新增別名，或換掉內建別名的模型。別名最多 6 個小寫英數字，內建的在 [models.ts](skills/team/scripts/models.ts)。自己指定的不受上面「跳過」的限制，只有審查規劃和規劃同一個模型時還是會擋。
 
 後面的蓋過前面的：
 
@@ -287,10 +302,12 @@ node skills/team/scripts/team.ts config show                               # 每
 沒設就用任務簡報的語言。想固定下來：
 
 ```bash
-node skills/team/scripts/team.ts config language "繁體中文（台灣）"   # 這個帳號
-node skills/team/scripts/team.ts config language English --project    # 這個專案，只有你
-node skills/team/scripts/team.ts config language reset                # 還原，搭配同樣的旗標
+node skills/team/scripts/team.ts config language "繁體中文（台灣）"
+node skills/team/scripts/team.ts config language English --project
+node skills/team/scripts/team.ts config language reset
 ```
+
+不加旗標是這個帳號，`--project` 是這個專案、只有你。還原用 `reset`，加一樣的旗標。
 
 這只管 Worker 的回報。主對話用什麼語言，照你在 Claude Code 或 Codex 的設定。階段說明和指令的訊息目前只有中文。
 
