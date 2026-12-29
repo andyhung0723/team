@@ -287,8 +287,7 @@ Worker 會掛在主對話的終端機底下。Codex 的指令由共用的背景 
   | `tools.json`                | 有哪些工具             | `config tools reset`                                |
   | `models.json`               | 自己加的別名           | `config models reset all`                           |
   | `skills.json`               | 各階段的 skill         | `config skills reset all`，專案個人的加 `--project` |
-  | `mode.json`                 | solo 或 auto           | `config mode reset`，專案個人的加 `--project`       |
   | repo 的 `.team/config.json` | 專案共用的模型和 skill | 手動修好，或 `config reset all --shared`            |
 
-- **`approval.json`、`runtime.json` 或 `language.json` 損壞：** 錯誤訊息會寫是哪個檔案。用 `config approval reset`、`config runtime reset` 或 `config language reset` 重設那一層，專案層要加 `--project`。
+- **`mode.json`、`approval.json`、`runtime.json` 或 `language.json` 損壞：** 指令讀到那一層就會直接報錯，`config show` 也一樣，錯誤訊息會寫是哪個檔案。用 `config mode reset`、`config approval reset`、`config runtime reset` 或 `config language reset` 重設那一層，專案層要加 `--project`。
 - **Claude 登入失敗：** 錯誤訊息會寫是哪個 profile。用同一個 `CLAUDE_CONFIG_DIR` 開 Claude Code 重新登入。
