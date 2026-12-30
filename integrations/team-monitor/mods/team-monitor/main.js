@@ -140,8 +140,8 @@ export default class TeamMonitor extends View {
     const alerts = (this.alerts = new Alerts());
     const poll = (c) =>
       c.spawn(async () => {
-        const { flows } = await request('', { action: 'stalled' }).catch(() => ({}));
-        if (flows) alerts.flows = flows;
+        const { flows = null } = await request('', { action: 'stalled' }).catch(() => ({}));
+        alerts.flows = flows;
       });
     poll(cx);
     cx.timer.every(15_000, poll);

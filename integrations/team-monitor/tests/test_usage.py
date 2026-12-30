@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -481,6 +482,27 @@ class Usage(unittest.TestCase):
         self.assertEqual(data["session"]["input"], 12)
         self.assertNotIn("flows", self.respond(action="stalled"))
 
+    def test_slow_flows_and_quotas_do_not_add_up(self):
+        """兩邊各自可能要等好幾秒，加起來會超過面板願意等的時間。"""
+        self.fg["argv"] = ["codex", "resume", ID]
+        write(self.path, codex(12))
+        both = threading.Barrier(2, timeout=5)
+
+        def slow_tasks(*args):
+            both.wait()
+            return []
+
+        def slow_agy(*args):
+            both.wait()
+            return []
+
+        with patch.object(progress, "tasks", slow_tasks), patch.object(
+            quota, "agy", slow_agy
+        ):
+            data = self.respond(quotas=True)
+        self.assertEqual((data["status"], data["flows"]), ("ready", []))
+        self.assertEqual(len(data["quotas"]), 4)
+
     def test_agy(self):
         row = dict(
             type="PLANNER_RESPONSE",
@@ -745,6 +767,9 @@ class Usage(unittest.TestCase):
             finishedAt=None,
             tokens=None,
         )
+        mine = dict(stage, runId=None, executor="commander", terminal=None)
+        self.workers["3"] = dict(address="t3", state="live", foreground={})
+        self.workers["4"] = dict(address="t4", state="live", name=None, foreground={})
         task = dict(
             id="personal/abc/demo",
             task="demo",
@@ -756,9 +781,9 @@ class Usage(unittest.TestCase):
             tokenBudget=None,
             updatedAt="2026-01-01T00:00:00.000Z",
             approval=None,
-            stages=[stage],
+            stages=[mine, stage],
         )
         unreadable = dict(task, id="personal/abc/broken", stages=[])
         with patch.object(progress, "tasks", return_value=[unreadable, task]):
             (shown,) = self.respond()["flows"]
-        self.assertEqual(shown["nodes"][0]["terminal"], "t2")
+        self.assertEqual([n["terminal"] for n in shown["nodes"]], [None, "t2"])

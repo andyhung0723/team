@@ -18,6 +18,7 @@ function fixture() {
     labels: [],
     timers: [],
     stallPolls: 0,
+    stalled: { status: 'ready', flows: [] },
     terminals: [],
     agents: [],
     toasts: [],
@@ -94,7 +95,7 @@ function fixture() {
       const reply = (d) => ({ code: 0, stdout: JSON.stringify(d) });
       if (asked.action === 'stalled') {
         state.stallPolls += 1;
-        return Promise.resolve(reply({ status: 'ready', flows: [] }));
+        return Promise.resolve(reply(state.stalled));
       }
       state.asked = asked;
       return new Promise((resolve) => state.pending.push((d) => resolve(reply(d))));
@@ -550,7 +551,15 @@ test('stages of the main conversation have no model or duration', async () => {
   const nodes = [own('plan', 'done'), own('implement', 'started')];
   const mine = { ...flow, tier: null, status: 'started', tokens: 0, nodes };
   await s.finish({ ...data, flows: [mine] });
-  assert.match(s.render(v), /規劃 ✓ ─ 實作 ●/);
+  assert.match(s.render(v), /規劃 ✓ ─ 實作 主對話 ●/);
+  const handed = [...nodes.slice(0, 1), stage('review', 'running', { startedAt: Date.now() })];
+  s.reload(v);
+  await s.finish({ ...data, flows: [{ ...mine, status: 'running', nodes: handed }] });
+  assert.match(s.render(v), /規劃 ✓ ─ 審查 ●/);
+  const long = ['plan', 'plan-review', 'design'].map((phase) => stage(phase, 'done'));
+  s.reload(v);
+  await s.finish({ ...data, flows: [{ ...mine, nodes: [...long, own('implement', 'started')] }] });
+  assert.match(s.render(v), /↗ 審查規劃 ✓ ─ 設計 ✓ ─ 實作 主對話 ● CTX/);
   const page = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [mine] } });
   const drawn = s.render(page);
   assert.match(drawn, /demo 已開始 主對話自己做 /);
@@ -844,6 +853,36 @@ test('stalled flow notifies after a minute unless the conversation was seen', ()
   alerts.check(300_000);
   alerts.check(400_000);
   assert.equal(s.sounds, 1);
+});
+
+test('stalled flows wait while Team cannot be asked', async () => {
+  const s = fixture();
+  s.stalled = { status: 'ready', flows: [stuck] };
+  const v = s.mount({});
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const poll = async () => {
+    s.timers.filter(({ ms }) => ms === 15_000).forEach(({ fn }) => fn({ spawn: (work) => work() }));
+    await settle();
+  };
+  await settle();
+  s.agents = [{ address: 't1', status: 'done' }];
+  v.alerts.check(0);
+  s.stalled = { status: 'error' };
+  await poll();
+  v.alerts.check(100_000);
+  assert.equal(s.toasts.length, 0, '不知道現在怎樣，先不通知');
+  s.stalled = { status: 'ready', flows: [stuck] };
+  await poll();
+  v.alerts.check(101_000);
+  assert.equal(s.toasts.length, 1);
+  s.stalled = { status: 'error' };
+  await poll();
+  v.alerts.check(102_000);
+  assert.equal(s.toasts.length, 1, '已經跳出來的不收掉');
+  s.stalled = { status: 'ready', flows: [] };
+  await poll();
+  v.alerts.check(103_000);
+  assert.equal(s.toasts.length, 0);
 });
 
 test('lost worker notifies even after the conversation was seen, but only once', () => {

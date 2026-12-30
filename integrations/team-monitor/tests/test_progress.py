@@ -85,7 +85,14 @@ class ProgressTest(unittest.TestCase):
 
     def test_asks_again_when_a_record_changes(self):
         self.ask()
-        for name in ("state.json", "stages.ndjson", "active"):
+        (self.records / "runs/run-1").mkdir(parents=True)
+        for name in (
+            "state.json",
+            "stages.ndjson",
+            "active",
+            "runs/run-1/spec.json",
+            "runs/run-1/result.json",
+        ):
             before = len(self.calls())
             self.touch(name, 2)
             self.ask()

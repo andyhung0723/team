@@ -388,9 +388,9 @@ export function flowPage({ flows, flowProblem }, selected, select, width) {
 
 export function flowStrip(flow, open) {
   const t = palette();
-  // 等你核准規格時多了「等你」兩個字，少放一個階段才不會被切掉
-  const asking = flow.status === 'awaiting_approval';
-  const { nodes, current } = currentRound(flow.nodes, asking ? STRIP_LENGTH - 1 : STRIP_LENGTH);
+  // 「等你」和「主對話」要多佔幾個字，少放一個階段才不會被切掉
+  const isWordy = ['awaiting_approval', 'started'].includes(flow.status);
+  const { nodes, current } = currentRound(flow.nodes, isWordy ? STRIP_LENGTH - 1 : STRIP_LENGTH);
   const strip = pressable(h_flex().id('flow'), open)
     .w_full()
     .h(24)
@@ -409,14 +409,16 @@ export function flowStrip(flow, open) {
     const { mark, color } = lookOf(node);
     if (index) strip.child(text(node.parallel ? '∥' : '─', t.dim, 9));
     const running = node.state === 'running';
-    const name = phaseLabel(node.phase);
+    const words = [phaseLabel(node.phase)];
+    if (node.state === 'awaiting_approval') words.push(stageLabel(node));
+    if (node.own && index === current) words.push('主對話');
     strip.child(
       h_flex()
         .flex_none()
         .gap(3)
         .text_size(10)
         .text_color(index === current ? t.foreground : t.muted)
-        .child(node.state === 'awaiting_approval' ? name + ' ' + stageLabel(node) : name)
+        .child(words.join(' '))
         .child(pulse(div().text_color(t[color]).child(mark), running)),
     );
   });

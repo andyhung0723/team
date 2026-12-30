@@ -5,6 +5,7 @@ import re
 import shlex
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import environment
@@ -356,7 +357,9 @@ def flows(db, session, runs, entries):
         return dict(flows=[], flowProblem=str(error))
     known = {run["runId"]: run for run in runs}
     addresses = {
-        t.get("name"): t["address"] for t in entries if t.get("state") == "live"
+        t["name"]: t["address"]
+        for t in entries
+        if t.get("state") == "live" and t.get("name")
     }
     now = int(time.time() * 1000)
     found = [flow.build(task, known, addresses, now) for task in tasks]
@@ -439,7 +442,7 @@ def stalled(db, entries):
     ]
 
 
-def collect(cache, provider, log, entries=()):
+def collect(cache, provider, log):
     profile, session, path = log
     state = cache.read(provider, path)
     state["provider"] = provider
@@ -464,7 +467,6 @@ def collect(cache, provider, log, entries=()):
         team=total,
         workers=runs,
         teamPartial=any(r["partial"] for r in runs),
-        **flows(cache.db, session, runs, entries),
     )
     return state
 
@@ -679,14 +681,19 @@ def respond(cache, request):
     place = place_of(provider, log[0], t)
     if action in ("rule", "skills"):
         return details(cache, provider, log, place, request)
-    state = collect(cache, provider, log, entries)
+    state = collect(cache, provider, log)
+    # 兩邊各自都可能等好幾秒，接著做會超過面板願意等的時間
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(quotas, request, state)
+        found = flows(cache.db, log[1], state["workers"], entries)
     record = state.pop("environment", None)
     account = provider + "/" + log[0]
     everything = bool(request.get("environment"))
     result = dict(
         status="ready",
         **state,
-        **quotas(request, state),
+        **found,
+        **asked.result(),
         **environment_of(db, record, place, account, everything),
     )
     if everything:

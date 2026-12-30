@@ -88,8 +88,8 @@ def team_link():
         raise ValueError(f"{node} 無法執行：{answer.stderr.strip()}") from None
     if int(version.split(".")[0]) < NODE_VERSION:
         raise ValueError(f"{node} 是 {version}，換成 {NODE_VERSION} 以上再重跑")
-    # 有的版本管理工具給的是這個終端機才有的路徑，有的升級後會換掉真正的位置，兩個都記
-    return dict(node=list(dict.fromkeys([node, real])), script=str(TEAM))
+    # 先用剛檢查過的那個，因為 PATH 裡的可能依資料夾換版本。升級後它會不見，才用 PATH 裡的
+    return dict(node=list(dict.fromkeys([real, node])), script=str(TEAM))
 
 
 def removals(directory):

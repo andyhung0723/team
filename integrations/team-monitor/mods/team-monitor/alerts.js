@@ -95,7 +95,8 @@ function stalls(flows) {
 
 export class Alerts {
   constructor() {
-    this.flows = [];
+    /** null 是問不到 Team，不知道流程現在怎樣。 */
+    this.flows = null;
     // 面板重新載入時沿用，才不會重複通知或留下收不掉的通知
     const sent = (globalThis.teamMonitorAlerts ??= { approvals: new Map(), stalls: new Map() });
     this.approvals = new Reminder(sent.approvals, APPROVAL_MS);
@@ -109,6 +110,6 @@ export class Alerts {
 
   check(now = Date.now()) {
     this.approvals.update(approvals(), now);
-    this.stalls.update(stalls(this.flows), now);
+    if (this.flows) this.stalls.update(stalls(this.flows), now);
   }
 }

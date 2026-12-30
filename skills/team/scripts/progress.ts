@@ -38,6 +38,8 @@ import {
 const VERSION = 1;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAYS = 7;
+/** 看的程式會一直重問，一個終端機問不到就先當成無法確認，不讓整份清單跟著等。 */
+const LOOK_TIMEOUT_MS = 3000;
 
 type Terminals = Pick<TerminalHost, 'status'>;
 type SettledStatus = 'done' | 'changes_requested' | 'needs_decision' | 'paused' | 'failed';
@@ -49,7 +51,7 @@ type StageStatus = SettledStatus | LiveStatus | 'accepted' | 'pending' | 'starte
 /** 連不上 Herdr 時每次都查不到，由呼叫端標成無法確認。 */
 function terminalHost(): Terminals {
   try {
-    return new HcTerminalHost(findExecutable('hc', pathForProjects()));
+    return new HcTerminalHost(findExecutable('hc', pathForProjects()), 'none', LOOK_TIMEOUT_MS);
   } catch (error) {
     return { status: () => Promise.reject(error) };
   }
@@ -273,19 +275,23 @@ export async function listTasks(filter: ListFilter) {
     profile: filter.profile,
     includes: (project) => folder === undefined || isInside(folder, project),
   });
+  const { conversation } = filter;
+  const isWanted = (session: { id: string } | null) =>
+    conversation === undefined || session?.id === conversation;
   const terminals = terminalHost();
   const summaries = await Promise.all(
     records.map(async (record) => {
       if (record.isOwnDamaged) unreadable.push(ownStagesFile(record.dir));
       try {
-        const { conversation } = filter;
-        if (conversation !== undefined && conversationOf(record)?.id !== conversation) return [];
+        // 先篩一次，不去問別段對話的終端機。問的時候可能剛好換人接手，所以問完再看一次。
+        if (!isWanted(conversationOf(record))) return [];
         const observation = await observe(record, terminals);
-        if (!filter.stages) return summarize(observation);
+        const task = summarize(observation);
+        if (!isWanted(task.session)) return [];
+        if (!filter.stages) return task;
         const { stages, unreadable: broken } = stagesOf(observation, false);
-        const task = { ...summarize(observation), approval: approvalOf(observation), stages };
         unreadable.push(...broken);
-        return task;
+        return { ...task, approval: approvalOf(observation), stages };
       } catch {
         // 格式看起來對，內容卻判斷不了，也算讀不到，不能讓其他任務跟著列不出來。
         unreadable.push(recordFile(record.dir));
