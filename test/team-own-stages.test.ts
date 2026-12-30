@@ -54,7 +54,7 @@ test('主對話讀說明時帶 --task，還沒派過工的任務也列得出來'
   assert.equal(startedAt, task.startedAt);
   assert.deepEqual(stage, {
     ...{ runId: null, phase: 'implement', role: 'implement', executor: 'commander' },
-    ...{ status: 'started', verdict: null, reason: null, provider: null, model: null },
+    ...{ status: 'started', verdict: null, reason: null, provider: 'claude', model: null },
     ...{ alias: null, effort: null, terminal: null, finishedAt: null, tokens: null },
     ...{ brief: null, report: null },
   });
@@ -178,6 +178,18 @@ test('有一行寫壞了，其他階段照列，檔案位置另外列出', (t) =
   assert.equal(detail.stages.length, 2);
   assert.doesNotMatch(JSON.stringify([listed, detail]), /SECRET/);
 
+  team.dispatch('review', 'demo', 'approve-fixture');
+  chmodSync(file!, 0o000);
+  const partial = team.list();
+  assert.deepEqual([partial.tasks[0].status, partial.unreadable], ['done', [file]]);
+  chmodSync(file!, 0o600);
+  assert.deepEqual(shown(team).at(-1), ['review', 'team', 'done']);
+});
+
+test('主對話的紀錄一行都讀不懂，又沒派過工，就只列出檔案位置', (t) => {
+  const team = setup(t);
+  enter(team, 'plan');
+  const [file] = notes(team);
   writeFileSync(file!, 'SECRET-CONTENT\n');
   const empty = team.list();
   assert.deepEqual([empty.tasks, empty.unreadable], [[], [file]], '一行都讀不到就沒有東西可以列');

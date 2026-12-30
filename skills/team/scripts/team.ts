@@ -44,6 +44,7 @@ import { isHeld, lockTask } from './lock.ts';
 import { fullGuide, instructionsFor, skillsDir, stageNamed, stageOf, type Stage } from './guide.ts';
 import { locateSkills, missingNames, pluginNames, skillSection, workerSkills } from './skills.ts';
 import { workflow } from './workflow.ts';
+import { isStep, noteStage } from './own-stages.ts';
 import { listTasks, showTask } from './progress.ts';
 import { rememberProject } from './records.ts';
 import { createRouter } from './router.ts';
@@ -66,6 +67,7 @@ const sessionSchema = z.object({
 function print(value: unknown) {
   console.log(JSON.stringify(value, null, 2));
 }
+const taskSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/);
 const isRunning = ({ outcome }: { outcome?: string }) => outcome === 'running';
 
 async function main() {
@@ -190,7 +192,8 @@ async function main() {
   const skillsOf = (stage: Stage) =>
     locateSkills(settings.skillsFor(stage), accountOf(profile), projectRoot(cwd));
   if (command === 'guide') {
-    if (positionals.length > 2) throw Error('guide [STAGE]');
+    if (positionals.length > 2) throw Error('guide [STAGE] [--task ID]');
+    const task = taskSchema.optional().parse(values.task);
     const stage = positionals[1] === undefined ? undefined : stageNamed(positionals[1]);
     const problems = settings.problems.join('；');
     const parts = [
@@ -198,7 +201,18 @@ async function main() {
       stage && skillSection(skillsOf(stage)),
       problems && `設定有問題，skill 可能不完整，先告訴使用者：${problems}`,
     ];
-    return console.log(parts.filter(Boolean).join('\n\n'));
+    console.log(parts.filter(Boolean).join('\n\n'));
+    if (!task || !stage || !isStep(stage)) return;
+    try {
+      const dir = join(project, task);
+      // begin 的任務每一步都派出去，流程自己有紀錄。
+      if (readGate(join(dir, 'state.json'))) return;
+      noteStage(dir, stage, commanderInfo(profile, values.session));
+      rememberProject(project, cwd);
+    } catch (error) {
+      console.error(`這個階段沒有記到 ${task} 的進度，不影響說明：${(error as Error).message}`);
+    }
+    return;
   }
   const policy = resolveMode(paths, values);
   if (values['token-budget'] !== undefined && command !== 'begin')
@@ -252,10 +266,7 @@ async function main() {
     if (positionals.length !== 2) throw Error('route INTENT [--signal SIGNAL] [--complex]');
     return print({ profile, ...route(action, values.signal ?? [], complex) });
   }
-  const task = z
-    .string()
-    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/)
-    .parse(values.task);
+  const task = taskSchema.parse(values.task);
   const dir = join(project, task);
   const state = join(dir, 'state.json');
   const lock = join(dir, 'active');

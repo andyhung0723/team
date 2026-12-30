@@ -1,6 +1,6 @@
 # 看進度的介面
 
-給其他程式讀 Team 進度用的兩個指令，例如自己做的工作台、通知或統計。只會讀取紀錄，不會派工，也不會改任何東西。
+給其他程式讀 Team 進度用的兩個指令，例如自己做的工作台、通知或統計。只會讀取紀錄，不會派工，也不會改任何東西。派出去的階段和主對話自己做的階段都看得到。
 
 ```bash
 node skills/team/scripts/team.ts list
@@ -25,21 +25,21 @@ node skills/team/scripts/team.ts show ID
 
 每件任務的欄位，沒有資料的是 `null`：
 
-| 欄位        | 內容                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| `id`        | 給 `show` 用的 ID，同一件任務不會變                                                         |
-| `task`      | 建立時取的任務名稱，不同專案可能同名                                                        |
-| `profile`   | 帳號                                                                                        |
-| `project`   | 專案路徑。改版前的任務可能查不到                                                            |
-| `session`   | 派工的主對話，有 `id` 和 `provider`。`provider` 是 `claude`、`codex` 或 `unknown`           |
-| `kind`      | `flow` 是用 `begin` 從頭跑到尾的任務，`dispatch` 是單獨派的                                 |
-| `tier`      | 等級，只有 `flow` 才有                                                                      |
-| `status`    | 現在的狀態，見[狀態](#狀態)                                                                 |
-| `phase`     | 目前的階段。停下來或做完時是最後做的那一步                                                  |
-| `reason`    | 停下來或失敗的原因，可能是一句話或代碼                                                      |
-| `terminals` | 正在執行的 Worker 的終端機名稱，可以用 `hc attach` 打開。剛派出去或剛結束的那一刻可能是空的 |
-| `startedAt` | 第一次派工的時間                                                                            |
-| `updatedAt` | 最後一次寫下紀錄的時間                                                                      |
+| 欄位        | 內容                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `id`        | 給 `show` 用的 ID，同一件任務不會變                                                           |
+| `task`      | 建立時取的任務名稱，不同專案可能同名                                                          |
+| `profile`   | 帳號                                                                                          |
+| `project`   | 專案路徑。改版前的任務可能查不到                                                              |
+| `session`   | 最近在做這件任務的主對話，有 `id` 和 `provider`。`provider` 是 `claude`、`codex` 或 `unknown` |
+| `kind`      | `flow` 是用 `begin` 從頭跑到尾的任務，`dispatch` 是主對話一步一步來的，每一步自己做或單獨派   |
+| `tier`      | 等級，只有 `flow` 才有                                                                        |
+| `status`    | 現在的狀態，見[狀態](#狀態)                                                                   |
+| `phase`     | 目前的階段。停下來或做完時是最後做的那一步                                                    |
+| `reason`    | 停下來或失敗的原因，可能是一句話或代碼                                                        |
+| `terminals` | 正在執行的 Worker 的終端機名稱，可以用 `hc attach` 打開。剛派出去或剛結束的那一刻可能是空的   |
+| `startedAt` | 第一次派工，或主對話開始第一個階段的時間                                                      |
+| `updatedAt` | 最後一次寫下紀錄的時間                                                                        |
 
 ## `show`：一件任務的每個階段
 
@@ -48,7 +48,7 @@ node skills/team/scripts/team.ts show ID
 - `task` 和 `list` 的欄位一樣。
 - `approval` 是規格的核准，`pending` 還沒核准，`given` 核准了，不用核准的是 `null`。
 - `decisions` 是使用者做過的決定，有 `kind`、`phase` 和 `at`。`kind` 是 `approve`、`fix` 或 `accept`。
-- `stages` 照派工的順序，後面接著還沒做的階段。退回重做的各算一次。
+- `stages` 照先後順序，後面接著還沒做的階段。退回重做的各算一次。
 
 每個階段的欄位，沒有資料的是 `null`：
 
@@ -56,7 +56,8 @@ node skills/team/scripts/team.ts show ID
 | ------------ | -------------------------------------------------------------------- |
 | `runId`      | 這次執行的 ID                                                        |
 | `phase`      | 階段名稱，重做的會不一樣，例如 `fix`、`re-review`                    |
-| `role`       | 角色，重做也不變                                                     |
+| `role`       | 角色，重做也不變。最後驗證是 `e2e`                                   |
+| `executor`   | `commander` 是主對話自己做，`team` 是派給 Worker                     |
 | `status`     | 這一步的狀態                                                         |
 | `verdict`    | 審查是 `approve` 或 `request_changes`，測試和驗證是 `pass` 或 `fail` |
 | `reason`     | 停下來或失敗的原因，可能是一句話或代碼                               |
@@ -76,6 +77,7 @@ node skills/team/scripts/team.ts show ID
 | 狀態                 | 意思                                            | 任務 | 階段 |
 | -------------------- | ----------------------------------------------- | ---- | ---- |
 | `ready`              | 可以派下一步                                    | ●    |      |
+| `started`            | 主對話開始做這一步了，看不出做完沒有            | ●    | ●    |
 | `running`            | 執行中                                          | ●    | ●    |
 | `waiting_permission` | Worker 停下來，等使用者在終端機核准或信任資料夾 | ●    | ●    |
 | `awaiting_approval`  | 規劃做完，等使用者核准規格                      | ●    |      |
@@ -89,7 +91,17 @@ node skills/team/scripts/team.ts show ID
 | `accepted`           | 退回了，但使用者接受差異                        |      | ●    |
 | `pending`            | 還沒輪到                                        |      | ●    |
 
-主對話自己做的階段沒有紀錄，所以單獨派的任務通常只看得到審查和驗證。
+## 主對話自己做的階段
+
+主對話進到一個階段之前會執行 `guide 階段 --task ID` 讀說明，這時記下一筆，所以程式只知道什麼時候開始：
+
+- 最後一筆是 `started`。可能正在做、做完了，或停下來等使用者，紀錄看不出來，`updatedAt` 很久沒變多半是停住了。
+- 往下一個階段走，前一筆就變成 `done`。
+- 沒有 `runId`、`verdict`、`model`、`finishedAt` 和 `tokens`。
+- 讀了說明之後派出去的，只列派出去的那一筆。同一個階段連續讀幾次算一筆。
+- 用 `begin` 的任務每一步都派出去，不另外記。
+
+任務照資料夾分開。規劃在主目錄做、實作在 worktree 做，會是 `task` 相同、`project` 不同的兩件。
 
 ## 版本
 

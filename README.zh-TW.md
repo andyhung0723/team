@@ -87,7 +87,7 @@ node skills/team/scripts/team.ts config skills reset implement --shared
 node skills/team/scripts/team.ts guide implement
 ```
 
-只打 `config skills` 會列出每個階段有哪些 skill、哪一層加的、有沒有裝。`reset` 只清掉一層，加的時候用什麼旗標，清的時候就用一樣的。`guide` 會印出一個階段的說明和 skill。
+只打 `config skills` 會列出每個階段有哪些 skill、哪一層加的、有沒有裝。`reset` 只清掉一層，加的時候用什麼旗標，清的時候就用一樣的。`guide` 會印出一個階段的說明和 skill，加上 `--task ID` 會記下做到這一步，`list` 和 `show` 就看得到主對話自己做的階段。
 
 階段的名稱是[階段說明](skills/team/stages/README.md)的檔名，例如理解專案是 `explore`，最後驗證是 `final-check`。
 

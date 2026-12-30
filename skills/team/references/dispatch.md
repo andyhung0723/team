@@ -16,7 +16,7 @@
 派工時 Team 會自動帶入那個階段的說明和同一份 skill 清單，連結換成完整路徑，標題有「主對話」的段落不帶。Worker 不載入外掛，stderr 說哪個外掛的 skill 讀不到，就把用得到的內容寫進簡報。簡報只寫這次的材料，不要再貼一次說明：
 
 ```bash
-node "<Team 的 skill 資料夾>/scripts/team.ts" review --task export-csv-review <<'TEAM_BRIEF'
+node "<Team 的 skill 資料夾>/scripts/team.ts" review --task export-csv <<'TEAM_BRIEF'
 審 commit a1b2c3d，從 main 的 9f8e7d6 分出來。規格變更在 openspec/changes/export-csv/。
 改過的測試：test/export.test.ts，因為欄位順序改了。
 TEAM_BRIEF
