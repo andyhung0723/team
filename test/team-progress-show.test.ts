@@ -134,6 +134,7 @@ test('輸出帶版本號，欄位和文件一致', (t) => {
       'runId',
       'phase',
       'role',
+      'executor',
       'status',
       'verdict',
       'reason',
