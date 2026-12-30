@@ -44,6 +44,8 @@ import { isHeld, lockTask } from './lock.ts';
 import { fullGuide, instructionsFor, skillsDir, stageNamed, stageOf, type Stage } from './guide.ts';
 import { locateSkills, missingNames, pluginNames, skillSection, workerSkills } from './skills.ts';
 import { workflow } from './workflow.ts';
+import { listTasks, showTask } from './progress.ts';
+import { rememberProject } from './records.ts';
 import { createRouter } from './router.ts';
 import { configureWorkspace, planWorkspace, prependPath, workspacePolicy } from './workspace.ts';
 
@@ -94,10 +96,21 @@ async function main() {
       base: { type: 'string' },
       with: { type: 'string', multiple: true },
       without: { type: 'string', multiple: true },
+      days: { type: 'string' },
+      full: { type: 'boolean', default: false },
     },
   });
   if (values.approval !== undefined) approvalSchema.parse(values.approval);
   const [command = 'config', action = 'show', target, model, effort] = positionals;
+  if (command === 'list') {
+    if (positionals.length > 2) throw Error('list [資料夾] [--profile 名稱] [--days N]');
+    const { profile, days } = values;
+    return print(await listTasks({ profile, days, folder: positionals[1] }));
+  }
+  if (command === 'show') {
+    if (positionals.length !== 2) throw Error('show ID [--full]，ID 用 list 查');
+    return print(await showTask(action, values.full));
+  }
   const cwd = process.cwd();
   const profile = resolveProfile(values.profile);
   const paths = locations(profile, cwd, values.session);
@@ -287,6 +300,7 @@ async function main() {
         gate.workspace = isolated.workspace;
       }
       const initial = { profile, task, outcome: 'pending', workflow: gate };
+      rememberProject(project, cwd);
       save(dir, 'state.json', initial);
       return print(initial);
     } finally {
@@ -432,6 +446,7 @@ async function main() {
     const running = gate ? { workflow: { ...gate, status: 'running' } } : {};
     const jobs = workers.map((worker) => ({ task, profile, ...worker, phase, runId: newRunId() }));
     const initial = jobs.length === 1 ? jobs[0] : { task, profile, role, parallel: jobs };
+    rememberProject(project, cwd);
     save(dir, 'state.json', { ...initial, ...running, outcome: 'running' });
     rememberTask(gate, role);
     await runner.closeDelivered();
