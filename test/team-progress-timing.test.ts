@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { valueAfter } from './team-cli-support.ts';
 import { dispatchSlowly, HEADLESS, setup, until, type Team } from './team-progress-support.ts';
 
 const BACKGROUND = { TEST_BACKGROUND: '1' };
@@ -106,6 +107,35 @@ test('查詢途中紀錄多寫了一筆，重看時不會再問一次 Herdr', as
   const environment = { ...BACKGROUND, TEST_DURING_GET: during };
   assert.equal(team.find('demo', environment).status, 'running');
   assert.equal(readFileSync(join(team.project, 'asked'), 'utf8'), 'x\n');
+});
+
+test('查詢途中換到下一個 Worker，前一個照它的結果顯示，不再算執行中', (t) => {
+  const team = setup(t);
+  team.dispatch('search', 'demo', 'brief');
+  const file = team.stateFile('demo');
+  const [result] = globSync(join(dirname(file), 'runs/*/result.json'));
+  const launch = team.hcCalls().find(([command]) => command === 'run')!;
+  const running = ({ report: _, ...state }: any) => ({ ...state, outcome: 'running' });
+  edit(file, running);
+  const next = join(team.home, 'next.json');
+  const job = { role: 'explore', phase: 'explore', runId: 'run-20990102-030405-abcd' };
+  writeFileSync(next, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...job }));
+  const { id } = team.find('demo');
+  renameSync(result!, `${result}.later`);
+
+  const blocked = [{ address: valueAfter(launch, '--name'), status: { state: 'blocked' } }];
+  const { task, stages } = team.ok(['show', id], '', {
+    TEST_TERMINALS: JSON.stringify(blocked),
+    TEST_DURING_GET: `/bin/mv '${result}.later' '${result}'; /bin/cp '${next}' '${file}'`,
+  });
+  assert.deepEqual(
+    stages.map(({ phase, status }: Shown) => [phase, status]),
+    [
+      ['search', 'done'],
+      ['explore', 'lost'],
+    ],
+  );
+  assert.deepEqual([task.status, task.terminals], ['lost', []]);
 });
 
 test('剛派出去、指示還沒寫好就斷掉，目前的階段照樣列出來', (t) => {

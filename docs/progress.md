@@ -21,7 +21,7 @@ node skills/team/scripts/team.ts show ID
 | `--profile work` | 只列這個帳號                               |
 | `--days 30`      | 最近 30 天動過的，從最後一次寫下紀錄開始算 |
 
-輸出有 `version`、`generatedAt`、`tasks` 和 `unreadable`。`unreadable` 是讀不到的紀錄檔位置，其他任務照列。
+輸出有 `version`、`generatedAt`、`tasks` 和 `unreadable`。`unreadable` 是讀不到的紀錄檔或資料夾的位置，其他任務照列。
 
 每件任務的欄位，沒有資料的是 `null`：
 
