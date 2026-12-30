@@ -66,7 +66,7 @@ test('team discuss：透過 hc 執行、繼承 work 帳號，下一輪接續同�
     assert.ok(name.length <= 32);
     assert.ok(commands.some(([action, ...args]) => action === 'get' && args.at(-1) === name));
     assert.ok(commands.some(([action, ...args]) => action === 'rm' && args.at(-1) === name));
-    for (const label of ['owner=control-plane', 'model=fable', 'role=discuss', 'provider=claude'])
+    for (const label of ['owner=team', 'model=fable', 'role=discuss', 'provider=claude'])
       assert.ok(launch.includes(label));
     assert.ok(launch.includes('--outlive-parent'));
     assert.ok(launch.includes('--no-notify'));
