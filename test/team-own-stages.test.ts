@@ -205,27 +205,28 @@ test('沒開成的派工被下一次蓋掉，之間自己做的還是排在下�
   ]);
 });
 
-test('只剩派工的資料夾時接著自己做，排在舊的派工後面', (t) => {
+test('派工的紀錄不見了就列出檔案位置，不猜狀態，下次派工後恢復正常', (t) => {
   const team = setup(t);
   team.dispatch('review', 'demo', 'approve-fixture');
-  rmSync(team.stateFile('demo'));
-  enter(team, 'review');
-  assert.deepEqual([team.find('demo').status, team.find('demo').phase], ['done', 'review']);
-  assert.deepEqual(shown(team), [['review', 'team', 'done']], '只是重看審查的說明');
+  const { id } = team.find('demo');
+  const file = team.stateFile('demo');
+  rmSync(file);
   enter(team, 'implement');
-  assert.deepEqual([team.find('demo').status, team.find('demo').phase], ['started', 'implement']);
-  const { stages } = team.show(team.find('demo').id);
+  const { tasks, unreadable } = team.list();
+  assert.deepEqual([tasks, unreadable], [[], [file]]);
+  const { status, stderr } = team.call(['show', id], '');
+  assert.notEqual(status, 0);
+  assert.ok(stderr.includes(file), stderr);
+
+  team.dispatch('review', 'demo', 'approve-fixture');
+  assert.deepEqual(team.list().unreadable, []);
   assert.deepEqual(
-    stages.map(({ phase, executor }: Shown) => [phase, executor]),
+    shown(team).map(([phase, executor]: string[]) => [phase, executor]),
     [
       ['review', 'team'],
       ['implement', 'commander'],
+      ['review', 'team'],
     ],
-  );
-  team.dispatch('review', 'demo', 'approve-fixture');
-  assert.deepEqual(
-    shown(team).map(([phase]: string[]) => phase),
-    ['review', 'implement', 'review'],
   );
 });
 
@@ -250,6 +251,9 @@ test('任務的開始時間是最先發生的那一筆，派工後不會往前�
   team.dispatch('review', 'team-first', 'approve-fixture');
   enter(team, 'implement', 'team-first');
   const teamFirst = moveToDispatchSecond('team-first');
+  assert.equal(team.find('team-first').startedAt, `${teamFirst}.000Z`);
+  // 派工先寫 state.json 才建立資料夾，中間讀說明也一樣。
+  rmSync(join(dirname(team.stateFile('team-first')), 'runs'), { recursive: true });
   assert.equal(team.find('team-first').startedAt, `${teamFirst}.000Z`);
 });
 
