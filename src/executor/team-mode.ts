@@ -19,6 +19,9 @@ function key(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+/** 專案的紀錄放在用路徑算出來的資料夾裡。 */
+export const projectKey = (path: string) => key(path);
+
 export function commanderSession(session?: string) {
   const id =
     session ??
@@ -53,7 +56,7 @@ export const recordsRoot = () => join(homedir(), '.local', 'share', 'claude-team
 
 export function locations(profile: TeamRun['profile'], cwd = process.cwd(), session?: string) {
   const base = join(recordsRoot(), profile);
-  const project = join(base, 'projects', key(cwd));
+  const project = join(base, 'projects', projectKey(cwd));
   const id = commanderSession(session)?.sessionId;
   if (id !== undefined && (!id.trim() || id.includes('${'))) throw Error('無效的 Session ID');
   return {

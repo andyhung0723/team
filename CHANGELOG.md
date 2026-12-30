@@ -4,6 +4,7 @@ Changes you would notice when using Team. Before 1.0, any release may change set
 
 ## Unreleased
 
+- `list` shows the tasks of every account and project, and `show` the stages of one task, as versioned JSON for other programs. See `docs/progress.md`
 - `SKILL.md` is less than half its former length. The rules for delegation, start-to-finish tasks and settings moved to `skills/team/references/` and are read only when needed
 - The stage guide now says that understanding a project is delegated, as `route` and the Claude Code hook already did. Picking up earlier work stays in the main conversation
 

@@ -154,7 +154,7 @@ function judgeFinalCheck(report: RunReport): Judgement {
   return { verdict: 'pass', rejected: false };
 }
 
-function judge(role: Role, report: RunReport): Judgement | undefined {
+export function judge(role: Role, report: RunReport): Judgement | undefined {
   if (reviews.has(role)) return judgeReview(report);
   if (role === 'test') return judgeTest(report);
   if (role === 'e2e') return judgeFinalCheck(report);

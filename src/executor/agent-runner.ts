@@ -41,7 +41,8 @@ const KILL_BACKSTOP_MS = 30_000;
 /** 交付後等 CLI 停下來的時間。過了還在忙，代表有人接著用。 */
 const CLOSE_GRACE_MS = 10_000;
 
-function terminalName(spec: RunSpec): string {
+/** 從指示就算得出名稱，不用另外記。 */
+export function terminalName(spec: RunSpec): string {
   const worker = spec.team?.worker;
   const prefix = worker
     ? worker.model + '-' + (worker.phase ?? worker.role)

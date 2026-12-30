@@ -365,8 +365,11 @@ Team 依 `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 認出你用的是哪個帳號，W
 | `src/executor`              | 執行層：啟動各家 CLI、讀事件、判定結果       |
 | `src/workspace`             | 建立 worktree、複製檔案與準備環境            |
 | `docs/runtime.md`           | 權限、時限、流程關卡與排查                   |
+| `docs/progress.md`          | 其他程式怎麼讀 Team 的進度                   |
 | `scripts/team-hooks.sh`     | 產生或安裝 Claude Code hook                  |
 | `integrations/team-monitor` | Herdr 的派工流程、用量、環境與額度面板，選用 |
+
+其他程式要看所有任務的進度，用 `list` 和 `show`，格式見[看進度的介面](docs/progress.md)。
 
 執行層可以單獨給其他專案使用，例如 `import { AgentRunner } from 'team/executor/agent-runner.ts'`。用 `link:` 安裝；Node 不會執行 `node_modules` 裡的 TypeScript，所以從 git 或 registry 安裝目前行不通。
 

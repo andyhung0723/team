@@ -38,7 +38,7 @@ flowchart TB
 It stops and waits for you at the red steps. Dashed stages run only when they apply.
 
 > [!NOTE]
-> The skill, stage guides, command output, `docs/runtime.md` and the Team Monitor panel are in Traditional Chinese. This README and the files about contributing, security and changes are in English. You can make requests in English, and [Workers can report in any language](#the-language-workers-report-in).
+> The skill, stage guides, command output, `docs/runtime.md`, `docs/progress.md` and the Team Monitor panel are in Traditional Chinese. This README and the files about contributing, security and changes are in English. You can make requests in English, and [Workers can report in any language](#the-language-workers-report-in).
 
 ## What you say, and what runs
 
@@ -369,8 +369,11 @@ Team recognizes the account from `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Workers us
 | `src/executor`              | Execution layer: starts each CLI, reads events, decides the result  |
 | `src/workspace`             | Creates worktrees, copies files and prepares the environment        |
 | `docs/runtime.md`           | Permissions, time limits, process gates and troubleshooting         |
+| `docs/progress.md`          | How other programs read the progress of tasks                       |
 | `scripts/team-hooks.sh`     | Prints or installs the Claude Code hook                             |
 | `integrations/team-monitor` | Herdr panel for the process, usage, environment and quota, optional |
+
+Other programs can read the progress of every task with `list` and `show`, see the [progress interface](docs/progress.md).
 
 Other projects can use the execution layer alone, for example `import { AgentRunner } from 'team/executor/agent-runner.ts'`. Install it with `link:`. Node does not run TypeScript inside `node_modules`, so installing from git or a registry does not work for now.
 
