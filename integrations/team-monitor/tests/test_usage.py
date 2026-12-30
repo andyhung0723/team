@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -10,10 +11,12 @@ from unittest.mock import patch
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "mods/team-monitor"))
 import collector as app
+import progress
 import quota
 
 ID = "11111111-2222-4333-8444-555555555555"
 OTHER = ID.replace("1", "2")
+RUN = "run-20260101-000000-abcd"
 
 
 def write(path, *rows):
@@ -73,6 +76,16 @@ class Usage(unittest.TestCase):
         agy = patch.object(quota, "agy_executable", return_value=None)
         agy.start()
         self.addCleanup(agy.stop)
+        self.link = write(
+            self.root / "team.json",
+            dict(
+                node=[shutil.which("node")],
+                script=str(BASE.parents[1] / "skills/team/scripts/team.ts"),
+            ),
+        )
+        link = patch.object(progress, "LINK", self.link)
+        link.start()
+        self.addCleanup(link.stop)
         self.cache = app.Cache(self.root / "cache")
         self.addCleanup(self.cache.db.close)
         self.path = (
@@ -117,6 +130,7 @@ class Usage(unittest.TestCase):
         foreground = dict(pid=13, name="claude", argv=list(argv))
         self.workers["2"] = dict(
             address="t2",
+            name="demo-worker",
             parent="t1",
             created_ms=43,
             state="live",
@@ -352,20 +366,35 @@ class Usage(unittest.TestCase):
         self.assertIsNone(limit(0, 0))
         self.assertEqual(limit(410000, 100, known=400000), 400000)
 
-    def stalled(self, **tasks):
-        projects = self.root / ".local/share/claude-team/personal/projects/hash"
-        for age, (task, status) in enumerate(reversed(tasks.items())):
-            queue = dict(role="review", phase="review")
-            path = projects / task / "state.json"
-            write(
-                path,
-                dict(
-                    task=task,
-                    workflow=dict(owner=OTHER, status=status, next=queue, history=[]),
+    def begin(self, task, owner, status="ready", history=(), age=0):
+        """用 begin 建立的流程，在審查這一步。"""
+        step = dict(role="review", phase="review")
+        path = self.run.parents[1] / task / "state.json"
+        write(
+            path,
+            dict(
+                task=task,
+                profile="personal",
+                workflow=dict(
+                    owner=owner,
+                    tier="light",
+                    complex=False,
+                    stages=["implement", "review"],
+                    queue=[step],
+                    history=list(history),
+                    status=status,
+                    next=step,
+                    knownTokens=0,
+                    incompleteUsage=False,
                 ),
-            )
-            at = time.time() - age * 60
-            os.utime(path, (at, at))
+            ),
+        )
+        at = time.time() - age * 60
+        os.utime(path, (at, at))
+
+    def stalled(self, **tasks):
+        for age, (task, status) in enumerate(reversed(tasks.items())):
+            self.begin(task, OTHER, status, age=age)
         return self.respond(action="stalled")["flows"]
 
     def test_stalled_flow_points_to_its_conversation(self):
@@ -404,6 +433,53 @@ class Usage(unittest.TestCase):
 
     def test_stalled_flow_without_an_open_conversation_is_skipped(self):
         self.assertEqual(self.stalled(new="paused"), [])
+
+    def test_flow_older_than_a_day_is_not_a_reminder(self):
+        self.fg.update(name="claude", argv=["claude", "--resume", OTHER])
+        write(self.transcript, assistant("a"))
+        self.begin("old", OTHER, "paused", age=25 * 60)
+        self.assertEqual(self.respond(action="stalled")["flows"], [])
+
+    def test_only_flows_without_a_worker_are_stalled(self):
+        self.fg.update(name="claude", argv=["claude", "--resume", OTHER])
+        write(self.transcript, assistant("a"))
+
+        def reminded(status, kind="flow"):
+            task = dict(
+                id="personal/abc/demo",
+                task="demo",
+                kind=kind,
+                status=status,
+                session=dict(id=OTHER, provider="claude"),
+                phase="review",
+                reason=None,
+                updatedAt="2026-01-01T00:00:00.000Z",
+            )
+            with patch.object(progress, "tasks", return_value=[task]):
+                return bool(self.respond(action="stalled")["flows"])
+
+        for status in (
+            "ready",
+            "paused",
+            "awaiting_approval",
+            "needs_decision",
+            "lost",
+        ):
+            self.assertTrue(reminded(status), status)
+        for status in ("running", "waiting_permission", "unknown", "done"):
+            self.assertFalse(reminded(status), status)
+        self.assertFalse(reminded("needs_decision", kind="dispatch"))
+
+    def test_without_team_only_the_flows_are_missing(self):
+        self.fg["argv"] = ["codex", "resume", ID]
+        write(self.path, codex(12))
+        self.begin("planned", ID)
+        self.link.unlink()
+        data = self.respond()
+        self.assertEqual((data["status"], data["flows"]), ("ready", []))
+        self.assertIn("install.py", data["flowProblem"])
+        self.assertEqual(data["session"]["input"], 12)
+        self.assertNotIn("flows", self.respond(action="stalled"))
 
     def test_agy(self):
         row = dict(
@@ -611,43 +687,78 @@ class Usage(unittest.TestCase):
     def test_flows_belong_to_the_commander(self):
         write(self.path, codex(12))
         self.fg["argv"] = ["codex", "resume", ID]
-        tasks = self.run.parents[1]
-
-        def begin(task, owner, status="ready"):
-            stage = dict(role="implement", phase="implement")
-            write(
-                tasks / task / "state.json",
-                dict(
-                    task=task,
-                    alias="opus",
-                    runId="run-1",
-                    workflow=dict(
-                        owner=owner,
-                        tier="light",
-                        status=status,
-                        history=[],
-                        queue=[stage],
-                        next=stage,
-                    ),
-                ),
-            )
-
-        begin("planned", ID)
-        begin("foreign", OTHER)
-        begin("started", ID, "running")
+        entry = dict(
+            role="implement",
+            phase="implement",
+            runId=RUN,
+            alias="opus",
+            effort="high",
+            outcome="done",
+            tokens=None,
+            durationMs=1000,
+            resumed=False,
+        )
+        self.begin("planned", ID, age=5)
+        self.begin("foreign", OTHER)
+        self.begin("moving", ID, history=[entry])
+        runs = self.run.parents[1] / "moving/runs" / RUN
         write(
-            tasks / "started/runs/run-1/spec.json",
+            runs / "spec.json",
             dict(
                 provider="claude",
                 effort="high",
                 team=dict(
                     profile="personal",
                     commander=dict(profile="work", sessionId=ID, provider="codex"),
-                    worker=dict(task="started", model="opus", role="implement"),
+                    worker=dict(task="moving", model="opus", role="implement"),
                 ),
             ),
         )
-        flows = self.respond()["flows"]
-        self.assertEqual([f["task"] for f in flows], ["started", "planned"])
-        node = flows[0]["nodes"][0]
-        self.assertEqual((node["state"], node["effort"]), ("running", "high"))
+        write(
+            runs / "result.json",
+            dict(
+                usage=dict(input_tokens=20, output_tokens=1), report=dict(status="done")
+            ),
+        )
+        data = self.respond()
+        self.assertIsNone(data["flowProblem"])
+        flows = data["flows"]
+        self.assertEqual([f["task"] for f in flows], ["moving", "planned"])
+        self.assertEqual(
+            [(n["phase"], n["state"], n["tokens"]) for n in flows[0]["nodes"]],
+            [("implement", "done", 21), ("review", "next", 0)],
+        )
+
+    def test_flow_shows_the_open_terminal_of_its_worker(self):
+        write(self.path, codex(12))
+        self.fg["argv"] = ["codex", "resume", ID]
+        self.open_worker("team")
+        stage = dict(
+            runId=RUN,
+            phase="review",
+            executor="team",
+            status="running",
+            alias="sol",
+            effort="high",
+            terminal="demo-worker",
+            startedAt="2026-01-01T00:00:00.000Z",
+            finishedAt=None,
+            tokens=None,
+        )
+        task = dict(
+            id="personal/abc/demo",
+            task="demo",
+            kind="dispatch",
+            tier=None,
+            status="running",
+            phase="review",
+            reason=None,
+            tokenBudget=None,
+            updatedAt="2026-01-01T00:00:00.000Z",
+            approval=None,
+            stages=[stage],
+        )
+        unreadable = dict(task, id="personal/abc/broken", stages=[])
+        with patch.object(progress, "tasks", return_value=[unreadable, task]):
+            (shown,) = self.respond()["flows"]
+        self.assertEqual(shown["nodes"][0]["terminal"], "t2")

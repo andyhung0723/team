@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -8,6 +10,7 @@ from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
 INSTALL = BASE / "install.py"
+TEAM = BASE.parents[1] / "skills/team/scripts/team.ts"
 sys.path.insert(0, str(BASE))
 import install as installer
 
@@ -47,6 +50,7 @@ class InstallTest(unittest.TestCase):
         self.write("layouts/mine.json", layout())
         self.write("layouts/other.json", layout())
         self.show("mine")
+        self.path = os.environ["PATH"]
 
     def write(self, name, value):
         path = self.home / name
@@ -61,6 +65,7 @@ class InstallTest(unittest.TestCase):
             [sys.executable, "-B", str(INSTALL), "--home", str(self.home), *options],
             capture_output=True,
             text=True,
+            env={**os.environ, "PATH": self.path},
         )
 
     def install(self, *options):
@@ -119,6 +124,51 @@ class InstallTest(unittest.TestCase):
         self.install()
         (backup,) = self.home.glob("backups/*/layouts/mine.json")
         self.assertEqual(backup.read_bytes(), before[self.home / "layouts/mine.json"])
+
+    def link(self):
+        return json.loads((self.home / "mods/team-monitor/team.json").read_text())
+
+    def use_node(self, version, real="/real/node"):
+        """PATH 裡只有這個假的 node。real 是它自己說的位置，沒給就和 PATH 裡的一樣。"""
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        node = Path(folder.name) / "node"
+        answer = json.dumps([version, real or str(node)])
+        node.write_text(f"#!/bin/sh\necho '{answer}'\n")
+        node.chmod(0o755)
+        self.path = folder.name
+        return str(node)
+
+    def test_記下_node_和_team_的位置_給面板讀流程(self):
+        self.assertIn("team.json", self.install("--dry-run"))
+        self.install()
+        link = self.link()
+        self.assertEqual(link["node"][0], shutil.which("node"))
+        self.assertTrue(Path(link["script"]).samefile(TEAM))
+        self.assertEqual(self.install(), "No changes\n")
+
+    def test_node_換位置後重裝就更新(self):
+        self.install()
+        node = self.use_node("24.0.0")
+        self.assertIn("team.json", self.install())
+        self.assertEqual(self.link()["node"], [node, "/real/node"])
+
+    def test_同一個_node_只記一次(self):
+        node = self.use_node("25.1.0", real=None)
+        self.install()
+        self.assertEqual(self.link()["node"], [node])
+
+    def test_沒有_node_或太舊時說明怎麼辦_什麼都不動(self):
+        self.use_node("22.9.0")
+        self.assertRegex(self.refuse(), "22.9.0.*24")
+        self.path = "/nonexistent"
+        self.assertRegex(self.refuse("--dry-run"), "Node.*24")
+
+    def test_移除不需要_node(self):
+        self.install()
+        self.path = "/nonexistent"
+        self.install("--remove")
+        self.assertFalse((self.home / "mods/team-monitor").exists())
 
     def test_每個模組檔案都會安裝(self):
         files = {p.name for p in installer.SOURCE.glob("[!.]*.*") if p.is_file()}
