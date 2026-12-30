@@ -110,6 +110,22 @@ test('同一個階段的說明重讀幾次只算一次，時間是第一次的',
   assert.deepEqual(shown(team), [['implement', 'commander', 'started']]);
 });
 
+test('讀完說明的同一秒就派工，還是先列主對話做的', (t) => {
+  const team = setup(t);
+  enter(team, 'implement');
+  team.dispatch('review', 'demo', 'approve-fixture');
+  const [run] = globSync('runs/*', { cwd: dirname(team.stateFile('demo')) });
+  const [, date, time] = /(\d{8})-(\d{6})/.exec(run!)!;
+  const digits = [date!.slice(0, 4), date!.slice(4, 6), date!.slice(6)].join('-');
+  const at = `${digits}T${time!.match(/../g)!.join(':')}.900Z`; // 派工的紀錄只到秒。
+  const [file] = notes(team);
+  writeFileSync(file!, JSON.stringify({ ...JSON.parse(readFileSync(file!, 'utf8')), at }) + '\n');
+  assert.deepEqual(shown(team), [
+    ['implement', 'commander', 'done'],
+    ['review', 'team', 'done'],
+  ]);
+});
+
 test('Worker 還在跑時先讀下一步的說明，任務照 Worker 的狀態', async (t) => {
   const team = setup(t);
   await dispatchSlowly(team, 'demo', 'search');
