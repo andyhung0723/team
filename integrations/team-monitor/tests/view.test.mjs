@@ -658,7 +658,7 @@ const approval = (address, status, labels = {}) => ({
   address,
   status,
   state: 'live',
-  labels: { owner: 'control-plane', role: 'test', model: 'sol', where: 'Demo', ...labels },
+  labels: { owner: 'team', role: 'test', model: 'sol', where: 'Demo', ...labels },
 });
 
 test('worker waiting for approval notifies once and clears itself', () => {
@@ -681,6 +681,15 @@ test('worker waiting for approval notifies once and clears itself', () => {
   s.terminals = [approval('t9', 'blocked')];
   alerts.check(11_000);
   alerts.check(13_000);
+  assert.equal(s.toasts.length, 1);
+});
+
+test('worker opened before the label was renamed still notifies', () => {
+  const s = fixture();
+  const alerts = new s.Alerts();
+  s.terminals = [approval('t9', 'blocked', { owner: 'control-plane' })];
+  alerts.check(0);
+  alerts.check(2000);
   assert.equal(s.toasts.length, 1);
 });
 

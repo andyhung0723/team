@@ -84,6 +84,7 @@ class Usage(unittest.TestCase):
         )
         self.fg = dict(pid=12, name="codex", argv=[])
         self.codex_terminal = {}
+        self.workers = {}
         self.accounts = write(
             self.root / ".config/claude-team/accounts.json",
             dict(
@@ -104,11 +105,24 @@ class Usage(unittest.TestCase):
                         state="live",
                         foreground=self.fg,
                         **self.codex_terminal,
-                    )
+                    ),
+                    **self.workers,
                 }
             ),
         )
-        return app.respond(self.cache, dict(terminal="t1", **request))
+        return app.respond(self.cache, {"terminal": "t1", **request})
+
+    def open_worker(self, owner, argv=()):
+        """主對話 t1 派出去的 Worker，在 t2。"""
+        foreground = dict(pid=13, name="claude", argv=list(argv))
+        self.workers["2"] = dict(
+            address="t2",
+            parent="t1",
+            created_ms=43,
+            state="live",
+            labels=dict(owner=owner),
+            foreground=foreground,
+        )
 
     def test_append_partial_duplicate_rewrite(self):
         write(self.path, codex(5), codex(5))
@@ -367,6 +381,26 @@ class Usage(unittest.TestCase):
         self.fg.update(name="claude", argv=["claude", "--resume", OTHER])
         write(self.transcript, assistant("a"))
         self.assertEqual(self.stalled(old="blocked", new="approved"), [])
+
+    def test_stalled_flow_points_to_the_conversation_not_its_worker(self):
+        resume = ["claude", "--resume", OTHER]
+        self.fg.update(name="claude", argv=resume)
+        write(self.transcript, assistant("a"))
+        for owner in ("team", "control-plane"):
+            with self.subTest(owner=owner):
+                self.open_worker(owner, resume)
+                (found,) = self.stalled(new="paused")
+                self.assertEqual(found["terminal"], "t1")
+
+    def test_looking_at_a_worker_shows_the_conversation_that_sent_it(self):
+        self.fg["argv"] = ["codex", "resume", ID]
+        write(self.path, codex(12))
+        for owner in ("team", "control-plane"):
+            with self.subTest(owner=owner):
+                self.open_worker(owner)
+                self.assertEqual(self.respond(terminal="t2").get("key"), "work/" + ID)
+        self.open_worker("someone-else")
+        self.assertEqual(self.respond(terminal="t2")["status"], "unbound")
 
     def test_stalled_flow_without_an_open_conversation_is_skipped(self):
         self.assertEqual(self.stalled(new="paused"), [])
