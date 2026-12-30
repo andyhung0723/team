@@ -185,7 +185,7 @@ function stageOfJob(phase: string | undefined, role: string | undefined) {
 }
 
 /** 主對話在最後一次派工之後自己做的階段。Worker 還在跑，或流程由 begin 控制時，以派工的紀錄為準。 */
-function currentOwnStep({ record }: Observation): OwnStep | undefined {
+function currentOwnStep(record: TaskRecord): OwnStep | undefined {
   const { dir, own, gate, state, dispatchUpdatedAt } = record;
   if (!own.length || gate || state.outcome === 'running') return;
   const runIds = dispatchesOf(dir, record);
@@ -198,18 +198,27 @@ function currentOwnStep({ record }: Observation): OwnStep | undefined {
   return !dispatchUpdatedAt || Date.parse(step.last.at) > +dispatchUpdatedAt ? step : undefined;
 }
 
+const sessionOf = ({ session, provider = 'unknown' }: OwnStage) =>
+  session ? { id: session, provider } : null;
+
+/** 最近在做這件任務的主對話。 */
+function conversationOf(record: TaskRecord) {
+  const current = currentOwnStep(record);
+  if (current) return sessionOf(current.last);
+  const latest = runIdsOf(record.dir).at(-1);
+  const commander = latest ? readRun(record.dir, latest).run?.spec.team?.commander : undefined;
+  const id = commander?.sessionId ?? record.gate?.owner;
+  return id ? { id, provider: commander?.provider ?? 'unknown' } : null;
+}
+
 function summarize(observation: Observation) {
   const { record, looks } = observation;
   const { id, dir, project, state, gate, updatedAt, own } = record;
   const runIds = runIdsOf(dir);
-  const current = currentOwnStep(observation);
+  const current = currentOwnStep(record);
   const { status, reason } = current
     ? { status: 'started' as const, reason: null }
     : statusOf(observation);
-  const latest = runIds.length ? readRun(dir, runIds.at(-1)!).run : undefined;
-  const commander = latest?.spec.team?.commander;
-  const owner = commander?.sessionId ?? gate?.owner;
-  const dispatcher = owner ? { id: owner, provider: commander?.provider ?? 'unknown' } : null;
   // 派工的時間只到秒，不能拿來比誰先，看主對話第一次記的時候派過工沒有。
   const [firstOwn] = own;
   const firstRun = firstOwn ? firstOwn.after[0] : runIds[0];
@@ -219,7 +228,7 @@ function summarize(observation: Observation) {
     task: state.task,
     profile: state.profile,
     project,
-    session: current ? sessionOf(current.last) : dispatcher,
+    session: conversationOf(record),
     kind: gate ? 'flow' : 'dispatch',
     tier: gate?.tier ?? null,
     status,
@@ -227,6 +236,7 @@ function summarize(observation: Observation) {
       ? (gate.next?.phase ?? gate.history.at(-1)?.phase ?? null)
       : ((current ? phaseOf(current.last) : (state.phase ?? state.role)) ?? null),
     reason,
+    tokenBudget: gate?.tokenBudget ?? null,
     terminals: [...looks.values()].flatMap(({ run, seen }) =>
       run && seen !== 'none' ? terminalName(run.spec) : [],
     ),
@@ -234,9 +244,6 @@ function summarize(observation: Observation) {
     updatedAt: updatedAt.toISOString(),
   };
 }
-
-const sessionOf = ({ session, provider = 'unknown' }: OwnStage) =>
-  session ? { id: session, provider } : null;
 
 const daysSchema = z.coerce.number().positive();
 
@@ -246,8 +253,17 @@ function isInside(folder: string, project: string | null) {
   return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
 }
 
+interface ListFilter {
+  profile?: string;
+  folder?: string;
+  days?: string;
+  conversation?: string;
+  /** 連同每件任務的階段一起給，看的程式就不用一件一件查。 */
+  stages: boolean;
+}
+
 /** 所有帳號和專案的任務，最近動過的在前面。 */
-export async function listTasks(filter: { profile?: string; folder?: string; days?: string }) {
+export async function listTasks(filter: ListFilter) {
   if (filter.profile !== undefined) accountOf(filter.profile);
   const { success, data: days } = daysSchema.safeParse(filter.days ?? DEFAULT_DAYS);
   if (!success) throw Error('--days 要大於 0');
@@ -262,7 +278,14 @@ export async function listTasks(filter: { profile?: string; folder?: string; day
     records.map(async (record) => {
       if (record.isOwnDamaged) unreadable.push(ownStagesFile(record.dir));
       try {
-        return summarize(await observe(record, terminals));
+        const { conversation } = filter;
+        if (conversation !== undefined && conversationOf(record)?.id !== conversation) return [];
+        const observation = await observe(record, terminals);
+        if (!filter.stages) return summarize(observation);
+        const { stages, unreadable: broken } = stagesOf(observation, false);
+        const task = { ...summarize(observation), approval: approvalOf(observation), stages };
+        unreadable.push(...broken);
+        return task;
       } catch {
         // 格式看起來對，內容卻判斷不了，也算讀不到，不能讓其他任務跟著列不出來。
         unreadable.push(recordFile(record.dir));
@@ -271,7 +294,12 @@ export async function listTasks(filter: { profile?: string; folder?: string; day
     }),
   );
   const tasks = summaries.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { version: VERSION, generatedAt: new Date().toISOString(), tasks, unreadable };
+  return {
+    version: VERSION,
+    generatedAt: new Date().toISOString(),
+    tasks,
+    unreadable: [...new Set(unreadable)],
+  };
 }
 
 interface Stage {
@@ -425,6 +453,8 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
   };
 }
 
+const approvalOf = ({ record: { gate } }: Observation) => gate?.approval ?? null;
+
 /** 一件任務的每個階段。簡報、回報全文和決定的原因要 full 才給，因為看的程式可能把內容送到別的地方。 */
 export async function showTask(id: string, full: boolean) {
   const found = findTask(id);
@@ -436,7 +466,7 @@ export async function showTask(id: string, full: boolean) {
       version: VERSION,
       generatedAt: new Date().toISOString(),
       task: summarize(observation),
-      approval: gate?.approval ?? null,
+      approval: approvalOf(observation),
       decisions: (gate?.decisions ?? []).map(({ kind, phase, at, reason }) => ({
         kind,
         phase,
