@@ -127,7 +127,7 @@ test('輸出帶版本號，欄位和文件一致', (t) => {
   assert.equal(shown.version, 1);
   const task = [
     ...['id', 'task', 'profile', 'project', 'session', 'kind', 'tier', 'status', 'phase'],
-    ...['reason', 'terminals', 'startedAt', 'updatedAt'],
+    ...['reason', 'tokenBudget', 'terminals', 'startedAt', 'updatedAt'],
   ];
   const stage = [
     ...[
