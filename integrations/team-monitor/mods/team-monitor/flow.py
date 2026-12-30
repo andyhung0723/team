@@ -87,12 +87,18 @@ def approval_node(state):
     )
 
 
+def is_retry(previous, node):
+    """兩次都派出去了才算重試。主對話做過的和還沒派的，各是一個節點。"""
+    dispatched = all(n["attempts"] and not n["own"] for n in (previous, node))
+    return dispatched and previous["phase"] == node["phase"]
+
+
 def merge_retries(nodes):
     """同一階段的重試併成一個節點，用量與時間累加。"""
     merged = []
     for node in nodes:
         previous = merged[-1] if merged else None
-        if not previous or previous["phase"] != node["phase"]:
+        if not previous or not is_retry(previous, node):
             merged.append(node)
             continue
         merged[-1] = dict(

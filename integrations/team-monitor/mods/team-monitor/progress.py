@@ -13,7 +13,8 @@ LINK = Path(__file__).with_name("team.json")
 VERSION = 1
 # 面板 10 秒沒等到就放棄，要早一點說明原因
 TIMEOUT = 7
-# 有 Worker 開著時，終端機的狀況不會寫進紀錄，每次都要問
+# 有 Worker 開著時，終端機的狀況不會寫進紀錄，每次都要問。
+# lost 不算，終端機確定不在了，要接回才會變，那時鎖會跟著動
 LIVE = ("running", "waiting_permission", "unknown")
 # 側欄、視窗和右側面板各問各的，前後腳問的共用同一份
 SHARED_SECONDS = 1

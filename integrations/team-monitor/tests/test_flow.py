@@ -139,6 +139,27 @@ class Flow(unittest.TestCase):
         )
         self.assertEqual((result["tokens"], test["tools"]), (255, 2))
 
+    def test_only_attempts_of_a_worker_are_merged(self):
+        """主對話先規劃，再用同一個 ID 建立流程。"""
+        planned = [own("plan"), stage("plan", "pending"), stage("review", "pending")]
+        result = build(task("ready", *planned, phase="plan"))
+        self.assertEqual(
+            [(n["phase"], n["state"], n["own"]) for n in result["nodes"]],
+            [
+                ("plan", "done", True),
+                ("plan", "next", False),
+                ("review", "pending", False),
+            ],
+        )
+        self.assertEqual(result["nodes"][1]["attempts"], 0)
+        again = task("ready", stage("test", "failed", "a"), stage("test", "pending"))
+        self.assertEqual(
+            states(build(dict(again, phase="test"))),
+            [("test", "failed"), ("test", "next")],
+        )
+        taken = build(task("done", own("plan"), stage("plan", run="a")))
+        self.assertEqual([n["own"] for n in taken["nodes"]], [True, False])
+
     def test_usage_comes_from_the_records_until_team_reports_it(self):
         running = stage("review", "running", "b", finishedAt=None, tokens=None)
         headless = run("b", stats=dict(input=0, output=0, tools=7), partial=True)

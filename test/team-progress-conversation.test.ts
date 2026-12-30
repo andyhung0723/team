@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { dispatchSlowly, setup, type Team } from './team-progress-support.ts';
@@ -41,16 +41,15 @@ test('任務換到另一段對話做，只算在最近的那段', (t) => {
 
 test('--conversation 不去問別段對話的終端機', async (t) => {
   const team = setup(t);
-  const { dispatcher, terminal } = await dispatchSlowly(team, 'demo');
-  const asked = () =>
-    team.hcCalls().filter(([command, ...args]) => command === 'get' && args.includes(terminal));
-  const before = asked().length;
-  team.list('--conversation', 'nobody');
-  assert.equal(asked().length, before);
-  assert.deepEqual(names(team.list('--conversation', 'commander')), ['demo']);
-  assert.ok(asked().length > before);
-  dispatcher.kill('SIGKILL');
-  process.kill(team.workerPid(terminal), 'SIGKILL');
+  await dispatchSlowly(team, 'demo');
+  // 派工的程式自己也會一直問，所以只記 list 問的。
+  const asked = join(team.project, 'asked');
+  const watched = { TEST_BACKGROUND: '1', TEST_DURING_GET: `echo x >> '${asked}'` };
+  const list = (session: string) => team.ok(['list', '--conversation', session], '', watched);
+  assert.deepEqual(names(list('nobody')), []);
+  assert.ok(!existsSync(asked));
+  assert.deepEqual(names(list('commander')), ['demo']);
+  assert.ok(existsSync(asked));
 });
 
 test('查詢途中被另一段對話接手，不會列在原本那段', async (t) => {
