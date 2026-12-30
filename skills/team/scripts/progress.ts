@@ -210,10 +210,10 @@ function summarize(observation: Observation) {
   const commander = latest?.spec.team?.commander;
   const owner = commander?.sessionId ?? gate?.owner;
   const dispatcher = owner ? { id: owner, provider: commander?.provider ?? 'unknown' } : null;
-  const [firstRun] = runIds;
-  // 派工的時間只到秒，不能拿來比誰先。
-  const isOwnFirst = own[0] && !(firstRun && own[0].after.includes(firstRun));
-  const startedAt = isOwnFirst ? own[0]!.at : firstRun && dispatchedAt(firstRun);
+  // 派工的時間只到秒，不能拿來比誰先，看主對話第一次記的時候派過工沒有。
+  const [firstOwn] = own;
+  const firstRun = firstOwn ? firstOwn.after[0] : runIds[0];
+  const startedAt = firstRun ? dispatchedAt(firstRun) : firstOwn?.at;
   return {
     id,
     task: state.task,
