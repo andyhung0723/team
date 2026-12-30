@@ -64,7 +64,8 @@ function fixture() {
         .replace(/^export (default )?/gm, ''),
     )
     .join('\n');
-  const exposed = '\n({ TeamMonitor, Alerts, arrange, columnsFor, currentRound, phaseLabel })';
+  const exposed = `\n({ TeamMonitor, Alerts, arrange, columnsFor, currentRound, phaseLabel,
+    flowLabel, stageLabel })`;
   const mod = runInNewContext(source + exposed, {
     View: class {},
     Date: class extends Date {
@@ -166,12 +167,14 @@ const data = {
   team: { ...stats, input: 300 },
   workers: [],
   flows: [],
+  flowProblem: null,
   quota: null,
 };
 
 const stage = (phase, state, fields = {}) => ({
   phase,
   state,
+  own: false,
   model: 'opus',
   effort: 'medium',
   tokens: 1_200_000,
@@ -184,10 +187,14 @@ const stage = (phase, state, fields = {}) => ({
 });
 const planned = (phase, state) =>
   stage(phase, state, { model: null, effort: null, attempts: 0, tokens: 0, elapsedMs: 0 });
+/** 主對話自己做的，看不出模型、用量和做了多久。 */
+const own = (phase, state) =>
+  stage(phase, state, { own: true, model: null, effort: null, tokens: 0, elapsedMs: 0 });
 const flow = {
+  id: 'personal/abc/demo',
   task: 'demo',
   tier: 'standard',
-  status: 'waiting',
+  status: 'waiting_permission',
   reason: null,
   budget: null,
   tokens: 4_800_000,
@@ -195,10 +202,10 @@ const flow = {
   nodes: [
     stage('implement', 'done'),
     stage('test', 'done', { attempts: 2 }),
-    stage('review', 'rejected'),
-    stage('fix', 'waiting', { terminal: 't9', startedAt: Date.now() }),
-    planned('retest', 'todo'),
-    planned('re-review', 'todo'),
+    stage('review', 'changes_requested'),
+    stage('fix', 'waiting_permission', { terminal: 't9', startedAt: Date.now() }),
+    planned('retest', 'pending'),
+    planned('re-review', 'pending'),
   ],
 };
 
@@ -404,7 +411,7 @@ test('sidebar shows the current round and opens the flow window', async () => {
 test('retired flow leaves the sidebar but stays on the flow page', async () => {
   const s = fixture(),
     v = s.mount({});
-  const retired = { ...flow, status: 'approved', retired: true };
+  const retired = { ...flow, status: 'done', retired: true };
   await s.finish({ ...data, flows: [retired] });
   assert.doesNotMatch(s.render(v), /修正/);
   assert.equal(s.buttons.flow, undefined);
@@ -416,7 +423,13 @@ test('retired flow leaves the sidebar but stays on the flow page', async () => {
 
 test('flow page draws stages and previews an open worker', () => {
   const s = fixture();
-  const other = { ...flow, task: 'other', tier: null, status: 'done', nodes: [flow.nodes[0]] };
+  const other = {
+    ...flow,
+    id: 'personal/def/demo',
+    tier: null,
+    status: 'done',
+    nodes: [flow.nodes[0]],
+  };
   const page = s.mount({
     overlay: 'overlay',
     view: 'flow',
@@ -431,7 +444,10 @@ test('flow page draws stages and previews an open worker', () => {
   s.buttons['stage-3']();
   assert.deepEqual(s.ran, ['terminal.peek', 't9']);
   s.buttons.older();
-  assert.match(s.render(page), /other 完成.*2 \/ 2.*單次派工/);
+  // 規劃在主目錄、實作在 worktree 時，會有兩件同名的任務
+  assert.match(s.render(page), /demo 完成.*2 \/ 2.*單次派工/);
+  s.buttons.older();
+  assert.match(s.render(page), /demo 等你核准.*1 \/ 2/);
   s.buttons['page-usage']();
   assert.match(s.render(page), /320 tokens/);
 });
@@ -444,7 +460,11 @@ test('waiting for the spec reads differently from a worker asking for permission
   const waiting = {
     ...flow,
     status: 'awaiting_approval',
-    nodes: [stage('plan', 'done'), planned('approval', 'awaiting'), planned('implement', 'todo')],
+    nodes: [
+      stage('plan', 'done'),
+      planned('approval', 'awaiting_approval'),
+      planned('implement', 'pending'),
+    ],
   };
   const page = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [waiting] } });
   const drawn = s.render(page);
@@ -454,7 +474,7 @@ test('waiting for the spec reads differently from a worker asking for permission
   s.reload(sidebar);
   await s.finish({ ...data, flows: [waiting] });
   assert.match(s.render(sidebar), /規劃 ✓ ─ 核准規格 等你 ! ─ 實作 ○/);
-  const longer = [...waiting.nodes, planned('review', 'todo')];
+  const longer = [...waiting.nodes, planned('review', 'pending')];
   longer.splice(1, 0, stage('plan-review', 'done'));
   s.reload(sidebar);
   await s.finish({ ...data, flows: [{ ...waiting, nodes: longer }] });
@@ -481,6 +501,89 @@ test('stage names follow the flow definition', () => {
   for (const [, role, name] of steps) assert.equal(phaseLabel(role), name);
   for (const phase of ['revise', 'redesign', 'redraw', 'plan-recheck', 'e2e-retest'])
     assert.notEqual(phaseLabel(phase), phase);
+  // 主對話自己做的，名稱是說明的檔名
+  const guide = readFileSync(
+    new URL('../../../skills/team/scripts/guide.ts', import.meta.url),
+    'utf8',
+  );
+  const [, listed] = /export const stages = \[([^\]]+)\]/.exec(guide);
+  const stages = [...listed.matchAll(/'([\w-]+)'/g)].map(([, name]) => name);
+  assert.ok(stages.length >= 16);
+  // 最後驗證的階段在介面裡叫 e2e
+  for (const name of stages.filter((stage) => stage !== 'final-check'))
+    assert.notEqual(phaseLabel(name), name);
+});
+
+test('every status Team documents has its own wording', () => {
+  const { flowLabel, stageLabel } = fixture();
+  const source = readFileSync(new URL('../../../docs/progress.md', import.meta.url), 'utf8');
+  const rows = [...source.matchAll(/^\| `(\w+)` +\|[^|]+\| (.) +\| (.) +\|$/gm)];
+  assert.ok(rows.length >= 14);
+  const fallback = flowLabel({ status: 'something-new' });
+  assert.equal(fallback, '無法確認');
+  for (const [, status, ofTask, ofStage] of rows) {
+    if (status === 'unknown') continue;
+    if (ofTask === '●') assert.notEqual(flowLabel({ status }), fallback, status);
+    const node = { phase: 'review', state: status };
+    if (ofStage === '●') assert.notEqual(stageLabel(node), fallback, status);
+  }
+  assert.equal(flowLabel({ status: 'done', tier: 'light' }), '全部通過');
+  assert.equal(flowLabel({ status: 'done', tier: null }), '完成');
+});
+
+test('a failed run says why in words', () => {
+  const s = fixture();
+  const source = readFileSync(new URL('../../../src/executor/verdict.ts', import.meta.url), 'utf8');
+  const [, listed] = /export type FailureReason =([^;]+);/.exec(source);
+  const codes = [...listed.matchAll(/\| '(\w+)'/g)].map(([, code]) => code);
+  assert.ok(codes.length >= 9);
+  for (const reason of codes) {
+    const failed = { ...flow, status: 'failed', reason };
+    const page = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [failed] } });
+    assert.doesNotMatch(s.render(page), new RegExp(reason));
+  }
+});
+
+test('stages of the main conversation have no model or duration', async () => {
+  const s = fixture(),
+    v = s.mount({});
+  const nodes = [own('plan', 'done'), own('implement', 'started')];
+  const mine = { ...flow, tier: null, status: 'started', tokens: 0, nodes };
+  await s.finish({ ...data, flows: [mine] });
+  assert.match(s.render(v), /規劃 ✓ ─ 實作 ●/);
+  const page = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [mine] } });
+  const drawn = s.render(page);
+  assert.match(drawn, /demo 已開始 主對話自己做 /);
+  assert.match(drawn, /規劃 ✓ 主對話 .*實作 已開始 ● 主對話/);
+  assert.doesNotMatch(drawn, /尚未派工|0 · |Worker 合計/);
+
+  const mixed = { ...mine, status: 'done', tokens: 1_200_000 };
+  mixed.nodes = [own('implement', 'done'), stage('review', 'done')];
+  const both = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [mixed] } });
+  assert.match(s.render(both), /demo 完成 單次派工 · 1\.20M tokens · Worker 合計 4 分/);
+});
+
+test('flow page says why the flows cannot be read, other pages carry on', () => {
+  const s = fixture();
+  const broken = { ...data, flowProblem: '找不到安裝時用的 Node，重跑 install.py' };
+  const page = s.mount({ overlay: 'o', view: 'flow', data: broken });
+  assert.match(s.render(page), /找不到安裝時用的 Node，重跑 install\.py/);
+  assert.doesNotMatch(s.render(page), /沒有 Team/);
+  s.buttons['page-usage']();
+  assert.match(s.render(page), /320 tokens/);
+  const empty = s.mount({ overlay: 'o', view: 'flow', data });
+  assert.match(s.render(empty), /最近 7 天沒有 Team 任務/);
+});
+
+test('status that cannot be confirmed is not drawn as interrupted', () => {
+  const s = fixture();
+  const nodes = [stage('implement', 'done'), stage('review', 'unknown', { startedAt: 1 })];
+  const unsure = { ...flow, status: 'unknown', nodes };
+  const page = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [unsure] } });
+  const drawn = s.render(page);
+  assert.match(drawn, /demo 無法確認.*連不上 Herdr/);
+  assert.match(drawn, /審查 無法確認 \?/);
+  assert.doesNotMatch(drawn, /中斷/);
 });
 
 test('accepted difference continues on the same line', () => {
@@ -518,12 +621,14 @@ test('repair starts a new line and parallel runs have no arrow', () => {
   const long = Array.from({ length: 5 }, () => stage('test', 'done'));
   assert.equal(shape(long).at(-1), '1,0,wrap');
   assert.deepEqual(shape([long[0], { ...long[1], parallel: true }]), ['0,0,', '0,1,']);
-  assert.equal(shape([stage('review', 'rejected'), { end: true }]).at(-1), '0,1,next');
+  assert.equal(shape([stage('review', 'changes_requested'), { end: true }]).at(-1), '0,1,next');
 
   const planning = ['plan', 'plan-review', 'implement', 'test', 'e2e', 'review'];
   const at = (index) =>
     currentRound(
-      planning.map((phase, i) => stage(phase, i < index ? 'done' : i > index ? 'todo' : 'running')),
+      planning.map((phase, i) =>
+        stage(phase, i < index ? 'done' : i > index ? 'pending' : 'running'),
+      ),
     );
   const names = (round) => [...round.nodes.map((node) => node.phase), round.current].join();
   assert.equal(names(at(0)), 'plan,plan-review,implement,test,0');
