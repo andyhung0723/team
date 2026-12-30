@@ -6,6 +6,7 @@ import { RunDirectory } from '../../../src/executor/run-directory.ts';
 import type { RunResult } from '../../../src/executor/run-result.ts';
 import { runIdSchema, type RunSpec } from '../../../src/executor/run-spec.ts';
 import { projectKey, recordsRoot, type commanderInfo } from '../../../src/executor/team-mode.ts';
+import { judgeRun } from '../../../src/executor/verdict.ts';
 import { save } from './config.ts';
 import { gateOf, type Gate } from './gate.ts';
 import type { Stage } from './guide.ts';
@@ -163,10 +164,20 @@ export function noteStage(dir: string, stage: Stage, commander: ReturnType<typeo
   appendOwnStage(dir, {
     stage,
     at: new Date().toISOString(),
-    after: dispatched ? dispatchesOf(dir, dispatched) : [],
+    after: dispatched ? dispatchesOf(dir, dispatched) : runIdsOf(dir),
     session: commander?.sessionId,
     provider: commander?.provider,
   });
+}
+
+/** 只有主對話的紀錄時沒有 state.json。之前派過工、後來被刪掉的，從最後一次派工還原。 */
+function restoreState(dir: string, profile: string, task: string): Dispatches['state'] {
+  const runId = runIdsOf(dir).at(-1);
+  const run = runId ? readRun(dir, runId).run : undefined;
+  if (!run) return { profile, task };
+  const { role, phase } = run.spec.team?.worker ?? {};
+  const judged = judgeRun(run.result, { state: 'missing' }, role);
+  return { profile, task, runId, role, phase, ...judged };
 }
 
 const modifiedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtime;
@@ -179,7 +190,7 @@ function parseTask(id: string, dir: string, project: string | null): TaskRecord 
   const common = { id, dir, project, updatedAt, own, isOwnDamaged };
   if (!dispatchUpdatedAt && own.length) {
     const [profile = '', , task = ''] = id.split('/');
-    return { ...common, text: '', state: { profile, task } };
+    return { ...common, text: '', state: restoreState(dir, profile, task) };
   }
   const text = readFileSync(stateFile(dir), 'utf8');
   return { ...common, dispatchUpdatedAt, text, ...parseState(text) };
