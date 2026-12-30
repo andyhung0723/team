@@ -5,10 +5,11 @@ import { profileNameSchema } from '../../../src/executor/accounts.ts';
 import { RunDirectory } from '../../../src/executor/run-directory.ts';
 import type { RunResult } from '../../../src/executor/run-result.ts';
 import { runIdSchema, type RunSpec } from '../../../src/executor/run-spec.ts';
-import { projectKey, recordsRoot } from '../../../src/executor/team-mode.ts';
+import { projectKey, recordsRoot, type commanderInfo } from '../../../src/executor/team-mode.ts';
 import { save } from './config.ts';
 import { gateOf, type Gate } from './gate.ts';
-import { ownStagesFile, readOwnStages, type OwnStage } from './own-stages.ts';
+import type { Stage } from './guide.ts';
+import { appendOwnStage, ownStagesFile, readOwnStages, type OwnStage } from './own-stages.ts';
 
 const KEY_LENGTH = 12;
 
@@ -35,7 +36,12 @@ const stateSchema = jobSchema.extend({
 });
 export type Job = z.infer<typeof jobSchema>;
 
-export interface TaskRecord {
+interface Dispatches {
+  state: z.infer<typeof stateSchema>;
+  gate?: Gate;
+}
+
+export interface TaskRecord extends Dispatches {
   id: string;
   dir: string;
   project: string | null;
@@ -44,8 +50,6 @@ export interface TaskRecord {
   dispatchUpdatedAt?: Date;
   /** state.json 的原文，用來看讀完之後有沒有又變了。 */
   text: string;
-  state: z.infer<typeof stateSchema>;
-  gate?: Gate;
   own: OwnStage[];
   /** 主對話的紀錄有幾行讀不懂。 */
   isOwnDamaged: boolean;
@@ -126,8 +130,8 @@ export function readRun(dir: string, runId: string): { run?: Run; unreadable: bo
   }
 }
 
-/** 照派工的順序。名稱裡的時間只到秒，同一秒的再看指示是什麼時候寫的。 */
-export function runIdsOf(dir: string): string[] {
+/** 名稱裡的時間只到秒，同一秒的再看指示是什麼時候寫的。 */
+function runFolders(dir: string): string[] {
   const writtenAt = (runId: string) =>
     statSync(specFile(dir, runId), { throwIfNoEntry: false })?.mtimeMs ?? 0;
   return subfolders(join(dir, 'runs'))
@@ -135,6 +139,36 @@ export function runIdsOf(dir: string): string[] {
     .map((runId) => ({ runId, second: dispatchedAt(runId), written: writtenAt(runId) }))
     .sort((a, b) => a.second.localeCompare(b.second) || a.written - b.written)
     .map(({ runId }) => runId);
+}
+
+export const jobsOf = ({ state }: Dispatches): Job[] => state.parallel ?? [state];
+
+/** 每一次派工，照先後。剛派出去、指示還沒寫好的只有 state.json 裡有。 */
+export function dispatchesOf(dir: string, { state, gate }: Dispatches): string[] {
+  const jobs = jobsOf({ state });
+  const recorded = (gate?.history ?? []).map(({ runId }) => runId as string);
+  return [
+    ...new Set([...recorded, ...runFolders(dir), ...jobs.flatMap(({ runId }) => runId ?? [])]),
+  ];
+}
+
+function parseState(text: string): Dispatches {
+  const state = stateSchema.parse(JSON.parse(text));
+  return { state, gate: gateOf(state) };
+}
+
+/** 主對話進到一個階段。begin 的任務每一步都派出去，流程自己有紀錄，不用記。 */
+export function noteStage(dir: string, stage: Stage, commander: ReturnType<typeof commanderInfo>) {
+  const file = stateFile(dir);
+  const dispatched = existsSync(file) ? parseState(readFileSync(file, 'utf8')) : undefined;
+  if (dispatched?.gate) return;
+  appendOwnStage(dir, {
+    stage,
+    at: new Date().toISOString(),
+    after: dispatched ? jobsOf(dispatched).flatMap(({ runId }) => runId ?? []) : [],
+    session: commander?.sessionId,
+    provider: commander?.provider,
+  });
 }
 
 const modifiedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtime;
@@ -150,8 +184,7 @@ function parseTask(id: string, dir: string, project: string | null): TaskRecord 
     return { ...common, text: '', state: { profile, task } };
   }
   const text = readFileSync(stateFile(dir), 'utf8');
-  const state = stateSchema.parse(JSON.parse(text));
-  return { ...common, dispatchUpdatedAt, text, state, gate: gateOf(state) };
+  return { ...common, dispatchUpdatedAt, text, ...parseState(text) };
 }
 
 /** 重讀同一件任務。 */

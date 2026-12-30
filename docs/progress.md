@@ -99,6 +99,7 @@ node skills/team/scripts/team.ts show ID
 - 往下一個階段走，前一筆就變成 `done`。
 - 沒有 `runId`、`verdict`、`model`、`finishedAt` 和 `tokens`。
 - 讀了說明之後派出去的，只列派出去的那一筆。同一個階段連續讀幾次算一筆。
+- Worker 還在跑時先讀了下一步的說明，任務照 Worker 的狀態，交付後再讀一次才算接手。
 - 用 `begin` 的任務每一步都派出去，不另外記。
 
 任務照資料夾分開。規劃在主目錄做、實作在 worktree 做，會是 `task` 相同、`project` 不同的兩件。

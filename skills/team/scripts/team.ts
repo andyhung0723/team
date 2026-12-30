@@ -44,9 +44,9 @@ import { isHeld, lockTask } from './lock.ts';
 import { fullGuide, instructionsFor, skillsDir, stageNamed, stageOf, type Stage } from './guide.ts';
 import { locateSkills, missingNames, pluginNames, skillSection, workerSkills } from './skills.ts';
 import { workflow } from './workflow.ts';
-import { isStep, noteStage } from './own-stages.ts';
+import { isStep } from './own-stages.ts';
 import { listTasks, showTask } from './progress.ts';
-import { rememberProject } from './records.ts';
+import { noteStage, rememberProject } from './records.ts';
 import { createRouter } from './router.ts';
 import { configureWorkspace, planWorkspace, prependPath, workspacePolicy } from './workspace.ts';
 
@@ -202,15 +202,16 @@ async function main() {
       problems && `設定有問題，skill 可能不完整，先告訴使用者：${problems}`,
     ];
     console.log(parts.filter(Boolean).join('\n\n'));
-    if (!task || !stage || !isStep(stage)) return;
+    if (!task || !stage || !isStep(positionals[1]!) || dryRun) return;
+    const dir = join(project, task);
     try {
-      const dir = join(project, task);
-      // begin 的任務每一步都派出去，流程自己有紀錄。
-      if (readGate(join(dir, 'state.json'))) return;
       noteStage(dir, stage, commanderInfo(profile, values.session));
       rememberProject(project, cwd);
-    } catch (error) {
-      console.error(`這個階段沒有記到 ${task} 的進度，不影響說明：${(error as Error).message}`);
+    } catch {
+      // 不附上原始錯誤，JSON 的解析錯誤會帶出檔案內容。
+      console.error(
+        `這個階段沒有記到 ${task} 的進度，不影響說明。看 ${dir} 能不能寫入、內容有沒有壞掉`,
+      );
     }
     return;
   }
