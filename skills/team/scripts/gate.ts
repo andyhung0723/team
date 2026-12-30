@@ -80,8 +80,11 @@ export function startGate(
 
 export function readGate(file: string) {
   if (!existsSync(file)) return;
-  const state = JSON.parse(readFileSync(file, 'utf8'));
-  if (state.workflow !== undefined) return gateSchema.parse(state.workflow);
+  return gateOf(JSON.parse(readFileSync(file, 'utf8')));
+}
+
+export function gateOf({ workflow }: { workflow?: unknown }) {
+  if (workflow !== undefined) return gateSchema.parse(workflow);
 }
 
 export function assertOwner(gate: Pick<Gate, 'owner'>, owner: string | undefined) {

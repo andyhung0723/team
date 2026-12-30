@@ -7,22 +7,30 @@ import type { RunResult } from '../../../src/executor/run-result.ts';
 import { runIdSchema, type RunSpec } from '../../../src/executor/run-spec.ts';
 import { projectKey, recordsRoot } from '../../../src/executor/team-mode.ts';
 import { save } from './config.ts';
-import { readGate, type Gate } from './gate.ts';
+import { gateOf, type Gate } from './gate.ts';
 
 const KEY_LENGTH = 12;
 
+/** 一次派工留在 state.json 的樣子，流程的 history 也是這幾欄。改版前的紀錄可能缺欄位。 */
 const jobSchema = z.looseObject({
   role: z.string().optional(),
   phase: z.string().optional(),
   runId: runIdSchema.optional(),
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  alias: z.string().optional(),
+  effort: z.string().optional(),
+  terminalName: z.string().optional(),
   outcome: z.string().optional(),
+  verdict: z.string().optional(),
   reason: z.string().optional(),
   report: z.unknown().optional(),
 });
 const stateSchema = jobSchema.extend({
   task: z.string(),
   profile: z.string(),
-  parallel: z.array(jobSchema).optional(),
+  parallel: z.array(jobSchema).min(1).optional(),
+  workflow: z.unknown().optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
 
@@ -31,6 +39,8 @@ export interface TaskRecord {
   dir: string;
   project: string | null;
   updatedAt: Date;
+  /** state.json 的原文，用來看讀完之後有沒有又變了。 */
+  text: string;
   state: z.infer<typeof stateSchema>;
   gate?: Gate;
 }
@@ -49,6 +59,7 @@ const subfolders = (path: string) =>
     : [];
 
 const projectsOf = (profile: string) => join(recordsRoot(), profile, 'projects');
+export const stateFile = (dir: string) => join(dir, 'state.json');
 
 /** 紀錄的資料夾名稱是專案路徑的雜湊，看不出是哪裡，所以另外記下來。 */
 export function rememberProject(projectRecords: string, path: string) {
@@ -56,79 +67,99 @@ export function rememberProject(projectRecords: string, path: string) {
     save(projectRecords, 'project.json', { path });
 }
 
-/** 改版前沒有記的，從派工紀錄找。在 worktree 裡跑的路徑對不上雜湊，不能當成專案。 */
-function projectPath(projectRecords: string): string | null {
-  const key = basename(projectRecords);
-  const belongs = (path: unknown): path is string =>
-    typeof path === 'string' && projectKey(path) === key;
+function readField(file: string, field: string): unknown {
   try {
-    const { path } = JSON.parse(readFileSync(join(projectRecords, 'project.json'), 'utf8'));
-    if (belongs(path)) return path;
-  } catch {
-    // 沒有記或壞掉了，都改從派工紀錄找。
-  }
-  for (const task of subfolders(projectRecords)) {
-    const { runs } = readRuns(join(projectRecords, task));
-    const run = runs.find(({ spec }) => belongs(spec.cwd));
-    if (run) return run.spec.cwd;
-  }
-  return null;
-}
-
-const isRunId = (name: string) => runIdSchema.safeParse(name).success;
-
-export function readRun(path: string): Run | undefined {
-  try {
-    const directory = new RunDirectory(path);
-    return { spec: directory.readSpec(), directory, result: directory.readResult() };
+    return JSON.parse(readFileSync(file, 'utf8'))[field];
   } catch {
     return undefined;
   }
 }
 
-/** 照派工的順序。 */
-export const runIdsOf = (dir: string) => subfolders(join(dir, 'runs')).filter(isRunId).sort();
-
-export function readRuns(dir: string) {
-  const paths = runIdsOf(dir).map((runId) => join(dir, 'runs', runId));
-  const runs = paths.map(readRun);
-  return {
-    runs: runs.filter((run) => run !== undefined),
-    unreadable: paths.filter((_, index) => !runs[index]),
-  };
+/** 改版前沒有記的，從派工紀錄找。在 worktree 裡跑的路徑對不上雜湊，不能當成專案。 */
+function projectPath(projectRecords: string): string | null {
+  const key = basename(projectRecords);
+  const belongs = (path: unknown): path is string =>
+    typeof path === 'string' && projectKey(path) === key;
+  const remembered = readField(join(projectRecords, 'project.json'), 'path');
+  if (belongs(remembered)) return remembered;
+  for (const task of subfolders(projectRecords))
+    for (const run of subfolders(join(projectRecords, task, 'runs'))) {
+      const cwd = readField(join(projectRecords, task, 'runs', run, 'spec.json'), 'cwd');
+      if (belongs(cwd)) return cwd;
+    }
+  return null;
 }
 
-function readTask(profile: string, key: string, task: string): TaskRecord {
-  const projectRecords = join(projectsOf(profile), key);
-  const dir = join(projectRecords, task);
-  const file = join(dir, 'state.json');
-  return {
-    id: [profile, key.slice(0, KEY_LENGTH), task].join('/'),
-    dir,
-    project: projectPath(projectRecords),
-    updatedAt: statSync(file).mtime,
-    state: stateSchema.parse(JSON.parse(readFileSync(file, 'utf8'))),
-    gate: readGate(file),
-  };
+export const runFolder = (dir: string, runId: string) => join(dir, 'runs', runId);
+const specFile = (dir: string, runId: string) => join(runFolder(dir, runId), 'spec.json');
+
+/** 指示還沒寫好時沒有東西可以讀，寫壞的才算讀不到。 */
+export function readRun(dir: string, runId: string): { run?: Run; unreadable: boolean } {
+  if (!existsSync(specFile(dir, runId))) return { unreadable: false };
+  try {
+    const directory = new RunDirectory(runFolder(dir, runId));
+    const run = { spec: directory.readSpec(), directory, result: directory.readResult() };
+    return { run, unreadable: false };
+  } catch {
+    return { unreadable: true };
+  }
 }
+
+/** 照派工的順序。名稱裡的時間只到秒，同一秒的再看指示是什麼時候寫的。 */
+export function runIdsOf(dir: string): string[] {
+  const writtenAt = (runId: string) =>
+    statSync(specFile(dir, runId), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  return subfolders(join(dir, 'runs'))
+    .filter((name) => runIdSchema.safeParse(name).success)
+    .map((runId) => ({ runId, second: dispatchedAt(runId), written: writtenAt(runId) }))
+    .sort((a, b) => a.second.localeCompare(b.second) || a.written - b.written)
+    .map(({ runId }) => runId);
+}
+
+function parseTask(id: string, dir: string, project: string | null): TaskRecord {
+  const file = stateFile(dir);
+  const updatedAt = statSync(file).mtime;
+  const text = readFileSync(file, 'utf8');
+  const state = stateSchema.parse(JSON.parse(text));
+  return { id, dir, project, updatedAt, text, state, gate: gateOf(state) };
+}
+
+/** 重讀同一件任務。 */
+export const refresh = ({ id, dir, project }: TaskRecord) => parseTask(id, dir, project);
+
+const readTask = (profile: string, key: string, task: string, project: string | null) =>
+  parseTask(
+    [profile, key.slice(0, KEY_LENGTH), task].join('/'),
+    join(projectsOf(profile), key, task),
+    project,
+  );
 
 /** 走過所有紀錄。讀不到的只回傳檔案位置，不附內容。 */
 export function readTasks(since: number, profile?: string) {
   const tasks: TaskRecord[] = [];
   const unreadable: string[] = [];
   for (const name of profile ? [profile] : subfolders(recordsRoot()))
-    for (const key of subfolders(projectsOf(name)))
-      for (const task of subfolders(join(projectsOf(name), key))) {
-        const file = join(projectsOf(name), key, task, 'state.json');
-        if (!existsSync(file) || statSync(file).mtimeMs < since) continue;
+    for (const key of subfolders(projectsOf(name))) {
+      const projectRecords = join(projectsOf(name), key);
+      const recent = subfolders(projectRecords).filter((task) => {
+        const file = statSync(stateFile(join(projectRecords, task)), { throwIfNoEntry: false });
+        return file && file.mtimeMs >= since;
+      });
+      if (!recent.length) continue;
+      const project = projectPath(projectRecords);
+      for (const task of recent) {
         try {
-          tasks.push(readTask(name, key, task));
+          tasks.push(readTask(name, key, task, project));
         } catch {
-          unreadable.push(file);
+          unreadable.push(stateFile(join(projectRecords, task)));
         }
       }
+    }
   return { tasks, unreadable };
 }
+
+/** 不附上原始錯誤，JSON 的解析錯誤會帶出檔案內容。 */
+export const unreadableTask = (dir: string) => Error(`紀錄讀不到或格式不對：${stateFile(dir)}`);
 
 /** ID 是帳號、專案雜湊的開頭和任務名稱。 */
 export function findTask(id: string): TaskRecord {
@@ -140,10 +171,9 @@ export function findTask(id: string): TaskRecord {
   if (!key || !subfolders(join(projectsOf(profile), key)).includes(task))
     throw Error(`沒有 ${id} 這件任務，用 list 查 id`);
   try {
-    return readTask(profile, key, task);
+    return readTask(profile, key, task, projectPath(join(projectsOf(profile), key)));
   } catch {
-    // 不附上原始錯誤，JSON 的解析錯誤會帶出檔案內容。
-    throw Error(`紀錄讀不到或格式不對：${join(projectsOf(profile), key, task, 'state.json')}`);
+    throw unreadableTask(join(projectsOf(profile), key, task));
   }
 }
 

@@ -132,6 +132,8 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 const args = process.argv.slice(2);
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
 appendFileSync(${JSON.stringify(hcPath)}, JSON.stringify(args) + '\\n');
+// 查詢途中剛好發生別的事，例如 Worker 交付。
+if (args[0] === 'get' && process.env.TEST_DURING_GET) execFileSync('/bin/sh', ['-c', process.env.TEST_DURING_GET]);
 const open = JSON.parse(process.env.TEST_TERMINALS ?? '[]');
 const shown = open.find(({ address }) => address === args.at(-1));
 if (args[0] === 'ls') {
@@ -212,6 +214,7 @@ if (args[0] === 'ls') {
       return child;
     },
     release: () => writeFileSync(releasePath, ''),
+    releasePath,
     workerPid: (name: string) => Number(readFileSync(hcPath + name + '.pid', 'utf8')),
     call(args: string[], input: string, environment: NodeJS.ProcessEnv = {}, cwd = work) {
       return spawnSync(process.execPath, [CLI_PATH, ...args], {
