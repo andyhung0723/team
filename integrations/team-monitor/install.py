@@ -4,6 +4,8 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
@@ -22,6 +24,8 @@ PANEL_BLOCK = dict(
     id="context", type="block", content=dict(mod=NAME, props=dict(place="panel"))
 )
 SOURCE = Path(__file__).resolve().parent / "mods" / NAME
+TEAM = Path(__file__).resolve().parents[2] / "skills/team/scripts/team.ts"
+NODE_VERSION = 24
 FILES = (
     "mod.json",
     "main.js",
@@ -34,8 +38,11 @@ FILES = (
     "environment.py",
     "flow.py",
     "metrics.py",
+    "progress.py",
     "quota.py",
 )
+# 面板用這個檔案找 node 和 Team，安裝時才知道內容
+LINK = "team.json"
 # Herdr 會在每個 mod 目錄自動產生的檔案
 GENERATED = ("jsconfig.json", "gpui-kit.d.ts")
 
@@ -68,8 +75,25 @@ def target_layout(home, name):
     return path
 
 
+def team_link():
+    """Herdr 的 PATH 不一定找得到 node，所以記下完整路徑。"""
+    node = shutil.which("node")
+    if not node:
+        raise ValueError(f"找不到 Node，面板要用 {NODE_VERSION} 以上的讀 Team 流程")
+    question = "JSON.stringify([process.versions.node, process.execPath])"
+    answer = subprocess.run([node, "-p", question], capture_output=True, text=True)
+    try:
+        version, real = json.loads(answer.stdout)
+    except ValueError:
+        raise ValueError(f"{node} 無法執行：{answer.stderr.strip()}") from None
+    if int(version.split(".")[0]) < NODE_VERSION:
+        raise ValueError(f"{node} 是 {version}，換成 {NODE_VERSION} 以上再重跑")
+    # 有的版本管理工具給的是這個終端機才有的路徑，有的升級後會換掉真正的位置，兩個都記
+    return dict(node=list(dict.fromkeys([node, real])), script=str(TEAM))
+
+
 def removals(directory):
-    targets = [directory / name for name in FILES + GENERATED]
+    targets = [directory / name for name in (*FILES, LINK, *GENERATED)]
     return {target: None for target in targets if target.exists()}
 
 
@@ -138,9 +162,10 @@ def install(home, name=None, remove=False, dry_run=False):
     destination = home / "mods" / NAME
     changes = {}
     if not remove:
-        for file in FILES:
+        sources = {file: (SOURCE / file).read_bytes() for file in FILES}
+        sources[LINK] = encode(team_link())
+        for file, source in sources.items():
             target = destination / file
-            source = (SOURCE / file).read_bytes()
             if source != (target.read_bytes() if target.exists() else None):
                 changes[target] = source
     originals = {path: path.read_bytes() for path in paths}

@@ -28,46 +28,66 @@ const phases = {
   research: '研究',
   debug: '除錯',
   discuss: '討論',
+  deliver: '交付',
+  parallel: '同時進行',
+  report: '核對回報',
 };
+/** 狀態由 Team 決定，名稱和意思見 docs/progress.md。next 是面板自己標的下一步。 */
 const states = {
   done: { mark: '✓', label: '', color: 'done' },
-  rejected: { mark: '✗', label: '退回', color: 'ansi1' },
+  changes_requested: { mark: '✗', label: '退回', color: 'ansi1' },
   accepted: { mark: '✓', label: '已接受', color: 'done' },
   failed: { mark: '✗', label: '失敗', color: 'ansi1' },
-  awaiting: { mark: '!', label: '等你', color: 'blocked' },
+  awaiting_approval: { mark: '!', label: '等你', color: 'blocked' },
+  needs_decision: { mark: '‖', label: '等你決定', color: 'blocked' },
   paused: { mark: '‖', label: '暫停', color: 'blocked' },
+  started: { mark: '●', label: '已開始', color: 'working' },
   running: { mark: '●', label: '執行中', color: 'working' },
-  waiting: { mark: '!', label: '等你核准', color: 'blocked' },
+  waiting_permission: { mark: '!', label: '等你核准', color: 'blocked' },
   lost: { mark: '?', label: '中斷', color: 'unknown' },
+  unknown: { mark: '?', label: '無法確認', color: 'unknown' },
   next: { mark: '○', label: '下一步', color: 'accent' },
-  todo: { mark: '○', label: '', color: 'dim' },
+  pending: { mark: '○', label: '', color: 'dim' },
 };
 const statuses = {
   ready: { label: '等待派工', color: 'accent' },
+  started: { label: '已開始', color: 'working' },
   running: { label: '執行中', color: 'working' },
-  waiting: { label: '等你核准', color: 'blocked' },
+  waiting_permission: { label: '等你核准', color: 'blocked' },
   paused: { label: '暫停', color: 'blocked' },
   awaiting_approval: { label: '等你核准規格', color: 'blocked' },
-  blocked: { label: '等你決定', color: 'blocked' },
-  approved: { label: '全部通過', color: 'done' },
+  needs_decision: { label: '等你決定', color: 'blocked' },
   done: { label: '完成', color: 'done' },
-  rejected: { label: '退回', color: 'ansi1' },
+  changes_requested: { label: '退回', color: 'ansi1' },
   failed: { label: '失敗', color: 'ansi1' },
   lost: { label: '紀錄中斷', color: 'unknown' },
+  unknown: { label: '無法確認', color: 'unknown' },
 };
+const passed = { label: '全部通過', color: 'done' };
 const tiers = { light: '輕量流程', standard: '標準流程', complex: '完整流程' };
 const reasons = {
   needs_decision: 'Worker 需要你決定',
   failed: 'Worker 執行失敗',
+  launch_failed: 'Worker 沒有啟動',
+  install_failed: '相依套件裝不起來，Worker 沒有啟動',
+  timed_out: '超過時限，Worker 被中止',
+  terminated: 'Worker 的終端機或程式被關掉了',
+  cli_error: 'Worker 的 CLI 回報錯誤',
+  quota_exhausted: '額度用完了',
+  invalid_report: 'Worker 做完了，但沒有交出格式正確的回報',
+  commit_failed: 'Worker 做完了，但改動沒有 commit 成功',
+  out_of_bounds: 'Worker 動了不該動的檔案，已經還原',
 };
 const hints = {
-  waiting: 'Worker 在等你核准，點節點開啟終端機',
+  started: '主對話開始做這一步了，做完了沒有要看對話',
+  waiting_permission: 'Worker 在等你核准，點節點開啟終端機',
   lost: '找不到執行中的 Worker，紀錄停在這個階段，可以請主對話接回',
+  unknown: '連不上 Herdr，無法確認 Worker 現在的狀況',
 };
 
 const approvalNotes = {
-  todo: '規劃完由你決定',
-  awaiting: '看過規格再決定',
+  pending: '規劃完由你決定',
+  awaiting_approval: '看過規格再決定',
   done: '你已經核准',
 };
 
@@ -77,15 +97,18 @@ const NODE = { width: 132, height: 78, gapX: 26, gapY: 30 };
 
 export const phaseLabel = (phase) => phases[phase] ?? phase;
 const isTest = (phase) => /test|e2e/.test(phase);
-const stateLabel = (node) =>
-  node.state === 'rejected' && isTest(node.phase) ? '未通過' : states[node.state].label;
+/** Team 之後可能多出新的狀態。 */
+const lookOf = (node) => states[node.state] ?? states.unknown;
+const statusOf = (flow) =>
+  flow.tier && flow.status === 'done' ? passed : (statuses[flow.status] ?? statuses.unknown);
+export const stageLabel = (node) =>
+  node.state === 'changes_requested' && isTest(node.phase) ? '未通過' : lookOf(node).label;
+export const flowLabel = (flow) => statusOf(flow).label;
 
 export const stallLabel = (flow) =>
-  flow.status === 'lost'
-    ? hints.lost
-    : (reasons[flow.reason] ?? flow.reason ?? statuses[flow.status].label);
+  flow.status === 'lost' ? hints.lost : (reasons[flow.reason] ?? flow.reason ?? flowLabel(flow));
 
-const isLive = (state) => ['running', 'waiting'].includes(state);
+const isLive = (state) => ['running', 'waiting_permission'].includes(state);
 export const isActive = (flow) => isLive(flow.status);
 
 /** 右側面板可以拉得很窄，放得下幾欄就排幾欄。 */
@@ -98,7 +121,7 @@ export function arrange(nodes, columns = COLUMNS) {
   let column = -1;
   return nodes.map((node, index) => {
     const previous = nodes[index - 1];
-    const repair = previous?.state === 'rejected' && !node.end;
+    const repair = previous?.state === 'changes_requested' && !node.end;
     column += 1;
     if (repair || column === columns) {
       line += 1;
@@ -111,8 +134,10 @@ export function arrange(nodes, columns = COLUMNS) {
 
 /** 側欄放不下整張圖，只取目前這一輪、目前階段附近的節點。 */
 export function currentRound(nodes, length = STRIP_LENGTH) {
-  const started = nodes.findLastIndex((node) => node.state !== 'todo');
-  const rejected = nodes.slice(0, started).findLastIndex((node) => node.state === 'rejected');
+  const started = nodes.findLastIndex((node) => node.state !== 'pending');
+  const rejected = nodes
+    .slice(0, started)
+    .findLastIndex((node) => node.state === 'changes_requested');
   const round = nodes.slice(rejected + 1);
   const current = started - rejected - 1;
   const offset = Math.min(Math.max(current - 1, 0), Math.max(round.length - length, 0));
@@ -175,9 +200,9 @@ function usage({ tokens, partial, tools = 0 }) {
 function stageBox(item, index) {
   const t = palette();
   const { node } = item;
-  const { mark, color } = states[node.state];
+  const { mark, color } = lookOf(node);
   const planned = node.attempts === 0;
-  const highlighted = !['done', 'todo'].includes(node.state);
+  const highlighted = !['done', 'pending'].includes(node.state);
   const box = place(v_flex().id('stage-' + index), item)
     .px(10)
     .py(8)
@@ -197,7 +222,7 @@ function stageBox(item, index) {
         .truncate()
         .text_size(12)
         .font_bold()
-        .text_color(node.state === 'todo' ? t.dim : t.foreground)
+        .text_color(node.state === 'pending' ? t.dim : t.foreground)
         .child(phaseLabel(node.phase)),
     );
   if (node.attempts > 1) name.child(text('×' + node.attempts, t.muted, 10));
@@ -209,7 +234,7 @@ function stageBox(item, index) {
         .gap(3)
         .text_size(10.5)
         .text_color(t[color])
-        .child([stateLabel(node), mark].filter(Boolean).join(' ')),
+        .child([stageLabel(node), mark].filter(Boolean).join(' ')),
       node.state === 'running',
     ),
   );
@@ -219,6 +244,7 @@ function stageBox(item, index) {
     return box.child(
       text(node.phase === 'approval' ? approvalNotes[node.state] : '尚未派工', t.dim, 10),
     );
+  if (node.own) return box.child(text('主對話', t.muted, 10));
 
   const footer = row().child(
     text(usage(node) + ' · ' + duration(elapsed(node)), t.foreground, 10.5),
@@ -231,9 +257,9 @@ function stageBox(item, index) {
     .tooltip('預覽 Worker 終端機');
 }
 
-function endBox(item, status) {
+function endBox(item, flow) {
   const t = palette();
-  const { label, color } = statuses[status];
+  const { label, color } = statusOf(flow);
   return place(h_flex(), item)
     .items_center()
     .gap(6)
@@ -244,7 +270,7 @@ function endBox(item, status) {
 
 function chart(flow, columns) {
   const t = palette();
-  const finished = ['approved', 'blocked'].includes(flow.status);
+  const finished = flow.tier && ['done', 'needs_decision'].includes(flow.status);
   const items = arrange(finished ? [...flow.nodes, { end: true }] : flow.nodes, columns);
   const height = (items.at(-1).line + 1) * (NODE.height + NODE.gapY) - NODE.gapY;
   const board = div()
@@ -258,7 +284,7 @@ function chart(flow, columns) {
     for (const part of connector(items[index - 1], item, color)) board.child(part);
   });
   items.forEach((item, index) =>
-    board.child(item.node.end ? endBox(item, flow.status) : stageBox(item, index)),
+    board.child(item.node.end ? endBox(item, flow) : stageBox(item, index)),
   );
   return board;
 }
@@ -291,21 +317,34 @@ function budgetBar(flow) {
     );
 }
 
-export function flowPage(flows, selected, select, width) {
+function summaryOf(flow) {
+  if (flow.nodes.every((node) => node.own)) return '主對話自己做';
+  return [
+    tiers[flow.tier] ?? (flow.nodes.some((node) => node.parallel) ? '平行派工' : '單次派工'),
+    usage(flow) + (flow.tokens ? ' tokens' : ''),
+    'Worker 合計 ' + duration(flow.nodes.reduce((sum, node) => sum + elapsed(node), 0)),
+  ].join(' · ');
+}
+
+export function flowPage({ flows, flowProblem }, selected, select, width) {
   const t = palette();
   if (!flows.length) {
     return v_flex()
       .size_full()
       .items_center()
       .justify_center()
-      .child(text('這個對話還沒有 Team 派工', t.muted, 12));
+      .child(
+        flowProblem
+          ? note(flowProblem, t.blocked, 12)
+          : text('這個對話最近 7 天沒有 Team 任務', t.muted, 12),
+      );
   }
   const index = Math.max(
-    flows.findIndex((flow) => flow.task === selected),
+    flows.findIndex((flow) => flow.id === selected),
     0,
   );
   const flow = flows[index];
-  const { label, color } = statuses[flow.status];
+  const { label, color } = statusOf(flow);
 
   const title = h_flex()
     .min_w(0)
@@ -319,7 +358,7 @@ export function flowPage(flows, selected, select, width) {
   const heading = row().child(title);
   if (flows.length > 1) {
     const move = (step) => (cx) =>
-      select(flows[(index + step + flows.length) % flows.length].task, cx);
+      select(flows[(index + step + flows.length) % flows.length].id, cx);
     heading.child(
       h_flex()
         .flex_none()
@@ -331,11 +370,6 @@ export function flowPage(flows, selected, select, width) {
     );
   }
 
-  const summary = [
-    tiers[flow.tier] ?? (flow.nodes.some((node) => node.parallel) ? '平行派工' : '單次派工'),
-    usage(flow) + (flow.tokens ? ' tokens' : ''),
-    'Worker 合計 ' + duration(flow.nodes.reduce((sum, node) => sum + elapsed(node), 0)),
-  ].join(' · ');
   const reason = hints[flow.status] ?? reasons[flow.reason] ?? flow.reason;
   const page = v_flex()
     .w_full()
@@ -345,7 +379,7 @@ export function flowPage(flows, selected, select, width) {
         .w_full()
         .gap(4)
         .child(heading)
-        .child(text(summary, t.muted, 11)),
+        .child(text(summaryOf(flow), t.muted, 11)),
     );
   if (reason) page.child(note(reason, t[color], 11));
   if (flow.budget) page.child(budgetBar(flow));
@@ -368,11 +402,11 @@ export function flowStrip(flow, open) {
     .overflow_hidden()
     .bg(t.surface)
     .border_1()
-    .border_color(statuses[flow.status].color === 'blocked' ? t.blocked : t.border)
+    .border_color(statusOf(flow).color === 'blocked' ? t.blocked : t.border)
     .hover((s) => s.bg(t.hover))
-    .tooltip(flow.task + ' · ' + statuses[flow.status].label);
+    .tooltip(flow.task + ' · ' + flowLabel(flow));
   nodes.forEach((node, index) => {
-    const { mark, color } = states[node.state];
+    const { mark, color } = lookOf(node);
     if (index) strip.child(text(node.parallel ? '∥' : '─', t.dim, 9));
     const running = node.state === 'running';
     const name = phaseLabel(node.phase);
@@ -382,7 +416,7 @@ export function flowStrip(flow, open) {
         .gap(3)
         .text_size(10)
         .text_color(index === current ? t.foreground : t.muted)
-        .child(node.state === 'awaiting' ? name + ' ' + states.awaiting.label : name)
+        .child(node.state === 'awaiting_approval' ? name + ' ' + stageLabel(node) : name)
         .child(pulse(div().text_color(t[color]).child(mark), running)),
     );
   });
@@ -391,6 +425,6 @@ export function flowStrip(flow, open) {
 
 export function flowBadge(flow) {
   const { nodes, current } = currentRound(flow.nodes);
-  const { phase, state } = nodes[current];
-  return phaseLabel(phase) + states[state].mark;
+  const node = nodes[current];
+  return phaseLabel(node.phase) + lookOf(node).mark;
 }
