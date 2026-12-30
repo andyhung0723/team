@@ -874,14 +874,16 @@ test('stalled flows wait while Team cannot be asked', async () => {
   s.stalled = { status: 'ready', flows: [stuck] };
   await poll();
   v.alerts.check(101_000);
+  assert.equal(s.toasts.length, 0, '中間可能動過又停下來，重新計時');
+  v.alerts.check(161_000);
   assert.equal(s.toasts.length, 1);
   s.stalled = { status: 'error' };
   await poll();
-  v.alerts.check(102_000);
+  v.alerts.check(162_000);
   assert.equal(s.toasts.length, 1, '已經跳出來的不收掉');
   s.stalled = { status: 'ready', flows: [] };
   await poll();
-  v.alerts.check(103_000);
+  v.alerts.check(163_000);
   assert.equal(s.toasts.length, 0);
 });
 

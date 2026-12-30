@@ -45,6 +45,11 @@ class Reminder {
     }
   }
 
+  /** 不知道現在怎樣，還沒通知的之後重新計時，通知過的留著。 */
+  pause() {
+    for (const [key, item] of this.items) if (!item.sent) this.items.delete(key);
+  }
+
   clear() {
     for (const item of this.items.values()) this.dismiss(item);
     this.items.clear();
@@ -111,5 +116,6 @@ export class Alerts {
   check(now = Date.now()) {
     this.approvals.update(approvals(), now);
     if (this.flows) this.stalls.update(stalls(this.flows), now);
+    else this.stalls.pause();
   }
 }
