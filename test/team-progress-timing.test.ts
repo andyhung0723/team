@@ -29,11 +29,11 @@ test('Worker 停在信任畫面時是等使用者，信任之後才是執行中'
   const args = ['plan-review', '--model', 'neon', '--task', 'demo', ...SESSION];
   const dispatcher = team.start(args, 'PRIVATE_BRIEF wait-for-trust-fixture');
   const closed = once(dispatcher, 'close');
-  const launched = () => globSync(join(team.records, '**/turn.json')).length > 0;
-  await until(launched, 'Worker 啟動');
-  assert.equal(team.find('demo', BACKGROUND).status, 'waiting_permission');
+  await once(dispatcher.stderr, 'data');
+  const isWaiting = () => team.find('demo', BACKGROUND)?.status === 'waiting_permission';
+  await until(isWaiting, '停在信任畫面');
   trustOnly(team.project);
-  assert.notEqual(team.find('demo', BACKGROUND).status, 'waiting_permission');
+  assert.ok(!isWaiting());
   await closed;
   assert.equal(team.find('demo').status, 'done');
 });
@@ -81,6 +81,30 @@ test('show 對同一個 Worker 只問一次 Herdr，任務和階段的狀態一�
   const { task, stages } = team.ok(['show', id], '', environment);
   assert.equal(task.status, 'waiting_permission');
   assert.equal(stages[0].status, 'waiting_permission');
+  assert.equal(readFileSync(join(team.project, 'asked'), 'utf8'), 'x\n');
+});
+
+test('查詢途中交付了但派工的程式還沒記完，任務和階段還是同一個時間點的狀態', async (t) => {
+  const team = setup(t);
+  team.dispatch('search', 'finished', 'brief');
+  const [finished] = globSync(join(dirname(team.stateFile('finished')), 'runs/*/result.json'));
+  const { terminal } = await dispatchSlowly(team, 'demo', 'search');
+  const { id } = team.find('demo', BACKGROUND);
+  const [run] = globSync(join(dirname(team.stateFile('demo')), 'runs/*'));
+  const blocked = [{ address: terminal, status: { state: 'blocked' } }];
+  const { task, stages } = team.ok(['show', id], '', {
+    TEST_TERMINALS: JSON.stringify(blocked),
+    TEST_DURING_GET: `/bin/cp '${finished}' '${run}/result.json'`,
+  });
+  assert.deepEqual([task.status, stages[0].status], ['waiting_permission', 'waiting_permission']);
+});
+
+test('查詢途中紀錄多寫了一筆，重看時不會再問一次 Herdr', async (t) => {
+  const team = setup(t);
+  await dispatchSlowly(team, 'demo', 'search');
+  const during = `[ -e asked ] || echo >> '${team.stateFile('demo')}'; echo x >> asked`;
+  const environment = { ...BACKGROUND, TEST_DURING_GET: during };
+  assert.equal(team.find('demo', environment).status, 'running');
   assert.equal(readFileSync(join(team.project, 'asked'), 'utf8'), 'x\n');
 });
 
@@ -159,4 +183,12 @@ test('結案之後才寫好的結果檔，不會推翻記下來的結論', (t) =
   const { task, stages } = team.show(team.find('demo').id);
   assert.equal(task.status, 'failed');
   assert.deepEqual([stages[0].status, stages[0].reason], ['failed', 'terminated']);
+});
+
+test('結果檔不見了，階段的失敗原因還是記下來的那一個', (t) => {
+  const team = setup(t);
+  team.call(['review', '--task', 'demo', ...HEADLESS], 'brief');
+  for (const file of globSync(join(team.records, '**/result.json'))) rmSync(file);
+  const { task, stages } = team.show(team.find('demo').id);
+  assert.deepEqual([task.reason, stages[0].reason], ['invalid_report', 'invalid_report']);
 });

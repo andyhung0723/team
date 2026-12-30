@@ -58,8 +58,10 @@ export async function until(condition: () => boolean, message: string) {
 
 /** 派一個不會馬上做完的 Worker。 */
 export async function dispatchSlowly(team: Team, task: string, role = 'review') {
+  const launches = () => team.hcCalls().filter(([command]) => command === 'run');
+  const [received, launched] = [team.received().length, launches().length];
   const dispatcher = team.start([role, '--task', task, ...HEADLESS], 'slow-fixture');
-  await until(() => team.received().length > 0, 'Worker 收到簡報');
-  const launch = team.hcCalls().find(([command]) => command === 'run')!;
+  await until(() => team.received().length > received, 'Worker 收到簡報');
+  const launch = launches()[launched]!;
   return { dispatcher, terminal: valueAfter(launch, '--name')! };
 }
