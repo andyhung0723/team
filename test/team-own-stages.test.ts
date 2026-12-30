@@ -205,6 +205,54 @@ test('沒開成的派工被下一次蓋掉，之間自己做的還是排在下�
   ]);
 });
 
+test('只剩派工的資料夾時接著自己做，排在舊的派工後面', (t) => {
+  const team = setup(t);
+  team.dispatch('review', 'demo', 'approve-fixture');
+  rmSync(team.stateFile('demo'));
+  enter(team, 'review');
+  assert.deepEqual([team.find('demo').status, team.find('demo').phase], ['done', 'review']);
+  assert.deepEqual(shown(team), [['review', 'team', 'done']], '只是重看審查的說明');
+  enter(team, 'implement');
+  assert.deepEqual([team.find('demo').status, team.find('demo').phase], ['started', 'implement']);
+  const { stages } = team.show(team.find('demo').id);
+  assert.deepEqual(
+    stages.map(({ phase, executor }: Shown) => [phase, executor]),
+    [
+      ['review', 'team'],
+      ['implement', 'commander'],
+    ],
+  );
+  team.dispatch('review', 'demo', 'approve-fixture');
+  assert.deepEqual(
+    shown(team).map(([phase]: string[]) => phase),
+    ['review', 'implement', 'review'],
+  );
+});
+
+test('任務的開始時間是最先發生的那一筆，派工後不會往前跳', (t) => {
+  const team = setup(t);
+  /** 把主對話的紀錄改到派工的同一秒，派工的 ID 只記到秒。 */
+  function moveToDispatchSecond(task: string) {
+    const [run] = globSync('runs/*', { cwd: dirname(team.stateFile(task)) });
+    const [, date, time] = /(\d{8})-(\d{6})/.exec(run!)!;
+    const digits = [date!.slice(0, 4), date!.slice(4, 6), date!.slice(6)].join('-');
+    const second = `${digits}T${time!.match(/../g)!.join(':')}`;
+    const file = join(dirname(team.stateFile(task)), 'stages.ndjson');
+    const entry = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...entry, at: `${second}.200Z` }));
+    return second;
+  }
+  enter(team, 'implement', 'own-first');
+  team.dispatch('review', 'own-first', 'approve-fixture');
+  const ownFirst = moveToDispatchSecond('own-first');
+  assert.equal(team.find('own-first').startedAt, `${ownFirst}.200Z`);
+
+  team.dispatch('review', 'team-first', 'approve-fixture');
+  enter(team, 'implement', 'team-first');
+  const teamFirst = moveToDispatchSecond('team-first');
+  assert.equal(team.find('team-first').startedAt, `${teamFirst}.000Z`);
+});
+
 test('平行派出去的算同一個階段，之後主對話自己搜尋照樣列', (t) => {
   const team = setup(t);
   team.ok(['config', 'set', 'search', 'sonnet', 'high']);
