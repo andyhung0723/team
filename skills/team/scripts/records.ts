@@ -75,6 +75,15 @@ function readField(file: string, field: string): unknown {
   }
 }
 
+/** 找路徑時略過讀不到的資料夾，那件任務自己會回報。 */
+function readableSubfolders(path: string) {
+  try {
+    return subfolders(path);
+  } catch {
+    return [];
+  }
+}
+
 /** 改版前沒有記的，從派工紀錄找。在 worktree 裡跑的路徑對不上雜湊，不能當成專案。 */
 function projectPath(projectRecords: string): string | null {
   const key = basename(projectRecords);
@@ -82,8 +91,8 @@ function projectPath(projectRecords: string): string | null {
     typeof path === 'string' && projectKey(path) === key;
   const remembered = readField(join(projectRecords, 'project.json'), 'path');
   if (belongs(remembered)) return remembered;
-  for (const task of subfolders(projectRecords))
-    for (const run of subfolders(join(projectRecords, task, 'runs'))) {
+  for (const task of readableSubfolders(projectRecords))
+    for (const run of readableSubfolders(join(projectRecords, task, 'runs'))) {
       const cwd = readField(join(projectRecords, task, 'runs', run, 'spec.json'), 'cwd');
       if (belongs(cwd)) return cwd;
     }
@@ -134,26 +143,44 @@ const readTask = (profile: string, key: string, task: string, project: string | 
     project,
   );
 
+interface Filter {
+  since: number;
+  profile?: string;
+  includes: (project: string | null) => boolean;
+}
+
 /** 走過所有紀錄。讀不到的只回傳檔案位置，不附內容。 */
-export function readTasks(since: number, profile?: string) {
+export function readTasks({ since, profile, includes }: Filter) {
   const tasks: TaskRecord[] = [];
   const unreadable: string[] = [];
+  function attempt(path: string, read: () => void) {
+    try {
+      read();
+    } catch {
+      unreadable.push(path);
+    }
+  }
+  /** 查不到時間的也留著，讀的時候會列進 unreadable。 */
+  function isRecent(file: string) {
+    try {
+      const state = statSync(file, { throwIfNoEntry: false });
+      return state !== undefined && state.mtimeMs >= since;
+    } catch {
+      return true;
+    }
+  }
   for (const name of profile ? [profile] : subfolders(recordsRoot()))
     for (const key of subfolders(projectsOf(name))) {
       const projectRecords = join(projectsOf(name), key);
-      const recent = subfolders(projectRecords).filter((task) => {
-        const file = statSync(stateFile(join(projectRecords, task)), { throwIfNoEntry: false });
-        return file && file.mtimeMs >= since;
+      const fileOf = (task: string) => stateFile(join(projectRecords, task));
+      attempt(projectRecords, () => {
+        const recent = subfolders(projectRecords).filter((task) => isRecent(fileOf(task)));
+        if (!recent.length) return;
+        const project = projectPath(projectRecords);
+        if (!includes(project)) return;
+        for (const task of recent)
+          attempt(fileOf(task), () => tasks.push(readTask(name, key, task, project)));
       });
-      if (!recent.length) continue;
-      const project = projectPath(projectRecords);
-      for (const task of recent) {
-        try {
-          tasks.push(readTask(name, key, task, project));
-        } catch {
-          unreadable.push(stateFile(join(projectRecords, task)));
-        }
-      }
     }
   return { tasks, unreadable };
 }

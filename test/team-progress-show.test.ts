@@ -75,11 +75,18 @@ test('預設不含簡報、回報全文和決定的原因，加 --full 才有', 
 test('show 遇到壞掉的那一次執行，其他階段照列', (t) => {
   const team = setup(t);
   for (const role of ['search', 'explore']) team.dispatch(role, 'demo', 'brief');
-  const [first] = globSync(join(team.records, '**/runs/*/spec.json')).sort();
-  writeFileSync(first!, '{');
+  const specs = globSync(join(team.records, '**/runs/*/spec.json'));
+  // 名稱的尾碼是隨機的，同一秒派出去的不能用名稱分先後。
+  const first = specs.find(
+    (file) => JSON.parse(readFileSync(file, 'utf8')).team.worker.role === 'search',
+  )!;
+  writeFileSync(first, '{');
   const { stages, unreadable } = team.show(team.find('demo').id);
-  assert.equal(stages.length, 1);
-  assert.deepEqual(unreadable, [dirname(first!)]);
+  assert.deepEqual(
+    stages.map(({ phase }: { phase: string }) => phase),
+    ['explore'],
+  );
+  assert.deepEqual(unreadable, [dirname(first)]);
 });
 
 test('show 遇到壞掉的紀錄，只說檔案在哪裡', (t) => {

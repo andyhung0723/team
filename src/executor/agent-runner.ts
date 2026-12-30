@@ -78,11 +78,12 @@ function isUnattended(status: TerminalStatus, directory: RunDirectory): boolean 
 export function waitsForUser(
   status: TerminalStatus,
   directory: RunDirectory,
+  submitted: boolean,
   untrusted: () => string[],
 ): boolean {
   if (status.state !== 'live') return false;
   if (status.blocked || waitingForPermission(directory)) return true;
-  return !hasSubmitted(directory) && untrusted().length > 0;
+  return !submitted && untrusted().length > 0;
 }
 
 const ACCESS_LABELS: Record<Access, string> = { write: '可以改檔案', read_only: '唯讀' };
@@ -306,7 +307,7 @@ export class AgentRunner {
           if (directory.readResult()) break;
           const now = Date.now();
           const submitted = hasSubmitted(directory);
-          if (waitsForUser(status, directory, untrusted)) paused += now - last;
+          if (waitsForUser(status, directory, submitted, untrusted)) paused += now - last;
           last = now;
           const startupExpired = now - started - paused >= 90_000 && !submitted;
           if (status.state !== 'live') {

@@ -194,6 +194,20 @@ test('有紀錄壞掉時其他照列，壞的列出檔案位置，不附內容',
   assert.deepEqual(names(listed), ['good']);
   assert.deepEqual(listed.unreadable.sort(), [broken, odd, findings, parallel].sort());
   assert.doesNotMatch(JSON.stringify(listed), /SECRET-CONTENT/);
+  assert.deepEqual(team.list(team.folder('elsewhere')).unreadable, [], '別的專案壞掉不關這裡的事');
+});
+
+test('改版前的專案有任務的資料夾壞掉，其他任務照列，專案也查得到', (t) => {
+  const team = setup(t);
+  for (const task of ['a-broken', 'good']) team.dispatch('search', task, 'brief');
+  const broken = dirname(team.stateFile('a-broken'));
+  rmSync(join(dirname(broken), 'project.json'));
+  rmSync(join(broken, 'runs'), { recursive: true });
+  writeFileSync(join(broken, 'runs'), '');
+  const { tasks, unreadable } = team.list();
+  assert.deepEqual(names({ tasks }), ['good']);
+  assert.equal(tasks[0].project, team.project);
+  assert.deepEqual(unreadable, [team.stateFile('a-broken')]);
 });
 
 test('改版前的任務也列得出來，查不到專案就標不明', (t) => {
