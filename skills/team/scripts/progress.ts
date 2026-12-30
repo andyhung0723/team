@@ -13,16 +13,17 @@ import { canonical } from '../../../src/workspace/canonical.ts';
 import { isRole } from './config.ts';
 import { judge, type Gate } from './gate.ts';
 import { isHeld } from './lock.ts';
-import { ownStagesFile, type OwnStage } from './own-stages.ts';
+import { ownStagesFile, ownSteps, type OwnStage, type OwnStep } from './own-stages.ts';
 import {
   dispatchedAt,
+  dispatchesOf,
   findTask,
+  jobsOf,
   readRun,
   readTasks,
   recordFile,
   refresh,
   runFolder,
-  runIdsOf,
   unreadableTask,
   type Job,
   type Run,
@@ -79,8 +80,6 @@ interface Observation {
   /** 派工的程式還在。 */
   held: boolean;
 }
-
-const jobsOf = ({ state }: TaskRecord): Job[] => state.parallel ?? [state];
 
 /**
  * 紀錄、終端機和鎖分開讀，中途可能剛好交付。紀錄變了就重看一次，不拿新舊混在一起的判斷。
@@ -178,21 +177,32 @@ function statusOf(observation: Observation): { status: TaskStatus; reason: strin
   return settled.sort((a, b) => URGENCY.indexOf(a.status) - URGENCY.indexOf(b.status))[0]!;
 }
 
+/** 派工屬於哪個階段。平行派出去的角色不同，階段一樣。流程的 fix 這類名稱不是角色，看角色。 */
+function stageOfJob(phase: string | undefined, role: string | undefined) {
+  const name = phase && isRole(phase) ? phase : role;
+  return name === 'e2e' ? 'final-check' : name;
+}
+
 /** 主對話在最後一次派工之後自己做的階段。Worker 還在跑，或流程由 begin 控制時，以派工的紀錄為準。 */
-function currentOwnStage(observation: Observation): Stage | undefined {
-  const { own, gate, state, dispatchUpdatedAt } = observation.record;
+function currentOwnStep({ record }: Observation, runIds: string[]): OwnStep | undefined {
+  const { own, gate, state, dispatchUpdatedAt } = record;
   if (!own.length || gate || state.outcome === 'running') return;
-  const last = stagesOf(observation, false).stages.at(-1);
-  if (last?.executor !== 'commander') return;
-  return !dispatchUpdatedAt || Date.parse(last.startedAt!) > +dispatchUpdatedAt ? last : undefined;
+  const [latest] = jobsOf(record);
+  const stage = stageOfJob(latest?.phase ?? state.phase, latest?.role ?? state.role);
+  const isLatest = (index: number) => index === runIds.length - 1;
+  const step = ownSteps(own, runIds, (index) => (isLatest(index) ? stage : undefined)).at(-1);
+  if (step?.position !== runIds.length) return;
+  return !dispatchUpdatedAt || Date.parse(step.last.at) > +dispatchUpdatedAt ? step : undefined;
 }
 
 function summarize(observation: Observation) {
   const { record, looks } = observation;
   const { id, dir, project, state, gate, updatedAt, own } = record;
-  const current = currentOwnStage(observation);
-  const { status, reason } = current ?? statusOf(observation);
-  const runIds = runIdsOf(dir);
+  const runIds = dispatchesOf(dir, record);
+  const current = currentOwnStep(observation, runIds);
+  const { status, reason } = current
+    ? { status: 'started' as const, reason: null }
+    : statusOf(observation);
   const latest = runIds.length ? readRun(dir, runIds.at(-1)!).run : undefined;
   const commander = latest?.spec.team?.commander;
   const owner = commander?.sessionId ?? gate?.owner;
@@ -203,13 +213,13 @@ function summarize(observation: Observation) {
     task: state.task,
     profile: state.profile,
     project,
-    session: current ? sessionOf(own.at(-1)!) : dispatcher,
+    session: current ? sessionOf(current.last) : dispatcher,
     kind: gate ? 'flow' : 'dispatch',
     tier: gate?.tier ?? null,
     status,
     phase: gate
       ? (gate.next?.phase ?? gate.history.at(-1)?.phase ?? null)
-      : (current?.phase ?? state.phase ?? state.role ?? null),
+      : ((current ? phaseOf(current.last) : (state.phase ?? state.role)) ?? null),
     reason,
     terminals: [...looks.values()].flatMap(({ run, seen }) =>
       run && seen !== 'none' ? terminalName(run.spec) : [],
@@ -328,44 +338,19 @@ function upcoming(gate: Gate, last: Stage | undefined) {
 }
 
 /** 名稱和派出去的一樣，看的程式才不用認兩套。 */
-function describeOwn({ stage, at, provider }: OwnStage): Stage {
-  const name = stage === 'final-check' ? 'e2e' : stage;
+const phaseOf = ({ stage }: OwnStage) => (stage === 'final-check' ? 'e2e' : stage);
+
+function describeOwn({ first }: OwnStep): Stage {
+  const { at, provider } = first;
   return {
     ...UNTOUCHED,
-    phase: name,
-    role: name,
+    phase: phaseOf(first),
+    role: phaseOf(first),
     executor: 'commander',
     status: 'done',
     provider: provider && provider !== 'unknown' ? provider : null,
     startedAt: at,
   };
-}
-
-/** 派工的時間只到秒。同一秒的當成先讀說明才派，因為 Worker 不可能一秒內做完。 */
-function interleave(dispatched: Stage[], own: Stage[]): Stage[] {
-  const second = (time: string) => time.slice(0, 19);
-  const rest = [...own];
-  const merged = dispatched.flatMap((stage) => {
-    const later = rest.findIndex(
-      ({ startedAt }) => second(startedAt!) > second(dispatchedAt(stage.runId!)),
-    );
-    return [...rest.splice(0, later === -1 ? rest.length : later), stage];
-  });
-  return [...merged, ...rest];
-}
-
-/** 連著讀同一個階段的說明只算一次。旁邊就是派出去的同一階段，代表是為了派工才讀，不算自己做。 */
-function dropRereads(stages: Stage[]): Stage[] {
-  const groups: Stage[][] = [];
-  for (const stage of stages) {
-    const group = groups.at(-1);
-    if (group?.[0]?.role === stage.role) group!.push(stage);
-    else groups.push([stage]);
-  }
-  return groups.flatMap((group) => {
-    const dispatched = group.filter(({ executor }) => executor === 'team');
-    return dispatched.length ? dispatched : group.slice(0, 1);
-  });
 }
 
 function stagesOf({ record, looks, held }: Observation, full: boolean) {
@@ -377,10 +362,9 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
   );
   const unreadable = record.isOwnDamaged ? [ownStagesFile(dir)] : [];
   const dispatched: Stage[] = [];
-  const runIds = new Set([...history, ...jobs].map(({ runId }) => runId as string));
-  const recorded = new Set(history.map(({ runId }) => runId as string));
-  const ordered = new Set([...recorded, ...runIdsOf(dir), ...runIds]);
-  for (const runId of ordered) {
+  const stageNames: (string | undefined)[] = [];
+  const runIds = dispatchesOf(dir, record);
+  for (const [index, runId] of runIds.entries()) {
     const job = jobs.find((entry) => entry.runId === runId);
     const saved = job ?? history.find((entry) => entry.runId === runId);
     const look: Look = looks.get(runId) ?? { ...readRun(dir, runId), seen: 'none' };
@@ -388,6 +372,7 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
     if (isBroken || (!run && !saved)) unreadable.push(runFolder(dir, runId));
     if (!run && !saved) continue;
     const stage = describe(runId, saved, run);
+    stageNames[index] = stageOfJob(stage.phase ?? undefined, stage.role ?? undefined);
     if (full)
       Object.assign(stage, {
         brief: run?.spec.prompt ?? null,
@@ -395,7 +380,7 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
       });
     const isPending = job && state.outcome === 'running' && !run?.result;
     if (isPending) {
-      dispatched.push({ ...stage, status: seen !== 'none' ? seen : held ? 'running' : 'lost' });
+      dispatched[index] = { ...stage, status: seen !== 'none' ? seen : held ? 'running' : 'lost' };
       continue;
     }
     const isSettled = state.outcome !== 'running' || !job;
@@ -405,21 +390,26 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
         isSettled ? saved : undefined,
         run?.result ?? null,
       );
-      dispatched.push({
+      dispatched[index] = {
         ...stage,
         ...conclusion,
         ...(accepted.has(saved?.runId) && { status: 'accepted' }),
-      });
+      };
     } catch {
       unreadable.push(runFolder(dir, runId));
     }
   }
   const extra = full ? { brief: null, report: null } : {};
-  const own = record.own.map((stage) => ({ ...describeOwn(stage), ...extra }));
-  const stages = dropRereads(interleave(dispatched, own));
+  const own = ownSteps(record.own, runIds, (index) => stageNames[index]);
+  const stages = [...runIds, null].flatMap((_, index) => [
+    ...own
+      .filter(({ position }) => position === index)
+      .map((step) => ({ ...describeOwn(step), ...extra })),
+    ...(dispatched[index] ? [dispatched[index]] : []),
+  ]);
   const last = stages.at(-1);
   if (last?.executor === 'commander' && !gate) last.status = 'started';
-  const waiting = gate ? upcoming(gate, dispatched.at(-1)) : [];
+  const waiting = gate ? upcoming(gate, dispatched.findLast(Boolean)) : [];
   return {
     stages: [
       ...stages,
