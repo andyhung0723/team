@@ -74,6 +74,17 @@ function isUnattended(status: TerminalStatus, directory: RunDirectory): boolean 
   );
 }
 
+/** 停下來等使用者：核准動作，或還沒信任資料夾，第一輪送不出去。 */
+export function waitsForUser(
+  status: TerminalStatus,
+  directory: RunDirectory,
+  untrusted: () => string[],
+): boolean {
+  if (status.state !== 'live') return false;
+  if (status.blocked || waitingForPermission(directory)) return true;
+  return !hasSubmitted(directory) && untrusted().length > 0;
+}
+
 const ACCESS_LABELS: Record<Access, string> = { write: '可以改檔案', read_only: '唯讀' };
 
 export interface AgentRunnerOptions {
@@ -295,12 +306,7 @@ export class AgentRunner {
           if (directory.readResult()) break;
           const now = Date.now();
           const submitted = hasSubmitted(directory);
-          const waitingForUser =
-            status.state === 'live' &&
-            (status.blocked ||
-              waitingForPermission(directory) ||
-              (!submitted && untrusted().length > 0));
-          if (waitingForUser) paused += now - last;
+          if (waitsForUser(status, directory, untrusted)) paused += now - last;
           last = now;
           const startupExpired = now - started - paused >= 90_000 && !submitted;
           if (status.state !== 'live') {

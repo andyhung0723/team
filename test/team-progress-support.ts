@@ -7,8 +7,8 @@ import { createSandbox, valueAfter } from './team-cli-support.ts';
 
 export const HEADLESS = ['--runtime', 'headless', '--model', 'sonnet', '--session', 'commander'];
 
-export function setup(t: TestContext) {
-  const sandbox = createSandbox(t);
+export function setup(t: TestContext, native = false) {
+  const sandbox = createSandbox(t, native);
   const records = join(sandbox.home, '.local/share/claude-team');
   function folder(name: string) {
     const path = join(dirname(sandbox.work), name);
@@ -57,8 +57,8 @@ export async function until(condition: () => boolean, message: string) {
 }
 
 /** 派一個不會馬上做完的 Worker。 */
-export async function dispatchSlowly(team: Team, task: string) {
-  const dispatcher = team.start(['review', '--task', task, ...HEADLESS], 'slow-fixture');
+export async function dispatchSlowly(team: Team, task: string, role = 'review') {
+  const dispatcher = team.start([role, '--task', task, ...HEADLESS], 'slow-fixture');
   await until(() => team.received().length > 0, 'Worker 收到簡報');
   const launch = team.hcCalls().find(([command]) => command === 'run')!;
   return { dispatcher, terminal: valueAfter(launch, '--name')! };

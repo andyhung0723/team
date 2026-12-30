@@ -1,10 +1,12 @@
-import { join, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
-import { terminalName } from '../../../src/executor/agent-runner.ts';
+import { terminalName, waitsForUser } from '../../../src/executor/agent-runner.ts';
 import { accountOf } from '../../../src/executor/accounts.ts';
 import { findExecutable, pathForProjects } from '../../../src/executor/executable.ts';
-import { waitingForPermission } from '../../../src/executor/interactive-claude.ts';
+import { untrustedFolders } from '../../../src/executor/folder-trust.ts';
+import { hasSubmitted } from '../../../src/executor/interactive-claude.ts';
 import { runReportSchema } from '../../../src/executor/run-report.ts';
+import type { RunResult } from '../../../src/executor/run-result.ts';
 import { HcTerminalHost, type TerminalHost } from '../../../src/executor/terminal-host.ts';
 import { judgeRun } from '../../../src/executor/verdict.ts';
 import { canonical } from '../../../src/workspace/canonical.ts';
@@ -15,9 +17,12 @@ import {
   dispatchedAt,
   findTask,
   readRun,
-  readRuns,
   readTasks,
+  refresh,
+  runFolder,
   runIdsOf,
+  stateFile,
+  unreadableTask,
   type Job,
   type Run,
   type TaskRecord,
@@ -37,7 +42,6 @@ type LiveStatus = 'running' | 'waiting_permission' | 'unknown' | 'lost';
 type TaskStatus = SettledStatus | LiveStatus | 'ready' | 'awaiting_approval';
 type StageStatus = SettledStatus | LiveStatus | 'accepted' | 'pending';
 
-const iso = (date: Date) => date.toISOString();
 /** 連不上 Herdr 時每次都查不到，由呼叫端標成無法確認。 */
 function terminalHost(): Terminals {
   try {
@@ -47,33 +51,84 @@ function terminalHost(): Terminals {
   }
 }
 
-/** 還沒有結果的那一次執行。gone 是終端機已經不在，要看派工的程式還在不在才知道算不算斷掉。 */
-async function watch(terminals: Terminals, { spec, directory }: Run) {
+/** none 是終端機不在：還沒開、已經交付或斷掉了，要看派工的程式還在不在才分得出來。 */
+type Sighting = Exclude<LiveStatus, 'lost'> | 'none';
+
+async function look(terminals: Terminals, { spec, directory, result }: Run): Promise<Sighting> {
+  if (result) return 'none';
   try {
     const terminal = await terminals.status(terminalName(spec));
-    if (terminal.state !== 'live') return 'gone';
-    return terminal.blocked || waitingForPermission(directory) ? 'waiting_permission' : 'running';
+    if (terminal.state !== 'live') return 'none';
+    const untrusted = hasSubmitted(directory) ? () => [] : await untrustedFolders(spec, directory);
+    return waitsForUser(terminal, directory, untrusted) ? 'waiting_permission' : 'running';
   } catch {
     return 'unknown';
   }
 }
 
-type Outcome = Pick<Job, 'outcome' | 'reason' | 'report'>;
+interface Observation {
+  record: TaskRecord;
+  /** 正在執行的每一次派工。同一次輸出只查一次，任務和階段的狀態才會一致。 */
+  sightings: Map<string, { seen: Sighting; terminal?: string }>;
+  /** 派工的程式還在。 */
+  held: boolean;
+}
 
-function settle(role: string | undefined, { outcome, reason, report }: Outcome) {
-  const judged = (status: SettledStatus, detail?: string, verdict?: string) => ({
+const jobsOf = ({ state }: TaskRecord): Job[] => state.parallel ?? [state];
+
+/** 紀錄、終端機和鎖分開讀，中途可能剛好交付。紀錄變了就重看一次，不拿新舊混在一起的判斷。 */
+async function observe(record: TaskRecord, terminals: Terminals): Promise<Observation> {
+  if (record.state.outcome !== 'running') return { record, sightings: new Map(), held: false };
+  const running = jobsOf(record).flatMap(({ runId }) => runId ?? []);
+  const sightings = await Promise.all(
+    running.map(async (runId) => {
+      const { run } = readRun(record.dir, runId);
+      const seen = run ? await look(terminals, run) : 'none';
+      const terminal = run && seen !== 'none' ? terminalName(run.spec) : undefined;
+      return [runId, { seen, terminal }] as const;
+    }),
+  );
+  const held = isHeld(join(record.dir, 'active'), record.state.task);
+  const latest = refresh(record);
+  if (latest.text !== record.text) return observe(latest, terminals);
+  return { record, sightings: new Map(sightings), held };
+}
+
+interface Conclusion {
+  status: SettledStatus;
+  verdict: string | null;
+  reason: string | null;
+}
+
+/** 做完的一次派工算什麼結果，判斷方式和流程的關卡相同。 */
+function settle(
+  role: string | undefined,
+  job: Pick<Job, 'outcome' | 'reason' | 'report' | 'verdict'>,
+) {
+  const conclude = (status: SettledStatus, reason?: string, verdict = job.verdict): Conclusion => ({
     status,
-    reason: detail ?? null,
     verdict: verdict ?? null,
+    reason: reason ?? null,
   });
-  if (outcome === 'needs_decision') return judged('needs_decision');
-  if (outcome !== 'done') return judged('failed', reason);
-  // 改版前的紀錄不一定有回報，看不出結論就只算做完。
-  const { data } = runReportSchema.safeParse(report);
-  const judgement = data && role && isRole(role) && judge(role, data);
-  if (!judgement) return judged('done');
-  if ('problem' in judgement) return judged('paused', judgement.problem, judgement.verdict);
-  return judged(judgement.rejected ? 'changes_requested' : 'done', undefined, judgement.verdict);
+  if (job.outcome === 'needs_decision') return conclude('needs_decision');
+  if (job.outcome !== 'done') return conclude('failed', job.reason);
+  const { data: report } = runReportSchema.safeParse(job.report);
+  if (!report) {
+    const rejected = job.verdict === 'request_changes' || job.verdict === 'fail';
+    return conclude(rejected ? 'changes_requested' : 'done');
+  }
+  const judgement = role && isRole(role) && judge(role, report);
+  if (!judgement) return conclude('done');
+  if ('problem' in judgement) return conclude('paused', judgement.problem, judgement.verdict);
+  const status = judgement.rejected ? 'changes_requested' : 'done';
+  return conclude(status, undefined, judgement.verdict);
+}
+
+/** 記下來的結論優先，因為結果檔可能在結案之後才寫好。流程紀錄沒有回報，細節從結果檔補。 */
+function settleRun(role: string | undefined, saved: Job | undefined, result: RunResult | null) {
+  const judged = judgeRun(result, { state: 'missing' }, role);
+  const isEnough = saved?.outcome && (saved.report || saved.outcome !== judged.outcome);
+  return settle(role, isEnough ? saved : judged);
 }
 
 const FLOW_STATUS = {
@@ -94,45 +149,28 @@ const URGENCY: SettledStatus[] = [
 ];
 const LIVE_URGENCY = ['waiting_permission', 'running', 'unknown'] as const;
 
-/** 任務現在的狀態。只有正在執行的才需要問 Herdr。 */
-async function currently(record: TaskRecord, terminals: Terminals) {
-  const { state, gate, dir } = record;
-  const jobs = state.parallel ?? [state];
-  if (state.outcome !== 'running') {
-    if (gate && gate.status !== 'running')
-      return { status: FLOW_STATUS[gate.status], reason: gate.reason ?? null, terminals: [] };
-    const settled = jobs.map((job) => settle(job.role ?? state.role, job));
-    const worst = URGENCY.map((status) => settled.find((job) => job.status === status)).find(
-      (job) => job !== undefined,
-    )!;
-    return { status: worst.status, reason: worst.reason, terminals: [] };
+function statusOf(observation: Observation): { status: TaskStatus; reason: string | null } {
+  const { record, sightings, held } = observation;
+  const { state, gate } = record;
+  if (state.outcome === 'running') {
+    const seen = new Set([...sightings.values()].map((sighting) => sighting.seen));
+    const live = LIVE_URGENCY.find((status) => seen.has(status));
+    return { status: live ?? (held ? 'running' : 'lost'), reason: null };
   }
-  const pending = jobs
-    .flatMap(({ runId }) => (runId ? (readRun(join(dir, 'runs', runId)) ?? []) : []))
-    .filter(({ result }) => !result);
-  const watched = await Promise.all(
-    pending.map(async (run) => ({
-      name: terminalName(run.spec),
-      state: await watch(terminals, run),
-    })),
-  );
-  const live = LIVE_URGENCY.find((status) => watched.some(({ state }) => state === status));
-  // 剛派出去、剛交付，終端機都不在，但派工的程式還在處理。
-  const status = live ?? (isHeld(join(dir, 'active'), state.task) ? 'running' : 'lost');
-  return {
-    status,
-    reason: null,
-    terminals: watched.filter(({ state }) => state !== 'gone').map(({ name }) => name),
-  };
+  if (gate && gate.status !== 'running')
+    return { status: FLOW_STATUS[gate.status], reason: gate.reason ?? null };
+  const settled = jobsOf(record).map((job) => settle(job.role ?? state.role, job));
+  return settled.sort((a, b) => URGENCY.indexOf(a.status) - URGENCY.indexOf(b.status))[0]!;
 }
 
-async function summarize(record: TaskRecord, terminals: Terminals) {
+function summarize(observation: Observation) {
+  const { record, sightings } = observation;
   const { id, dir, project, state, gate, updatedAt } = record;
+  const { status, reason } = statusOf(observation);
   const runIds = runIdsOf(dir);
-  const latest = runIds.length ? readRun(join(dir, 'runs', runIds.at(-1)!)) : undefined;
+  const latest = runIds.length ? readRun(dir, runIds.at(-1)!).run : undefined;
   const commander = latest?.spec.team?.commander;
   const owner = commander?.sessionId ?? gate?.owner;
-  const now = await currently(record, terminals);
   return {
     id,
     task: state.task,
@@ -141,18 +179,49 @@ async function summarize(record: TaskRecord, terminals: Terminals) {
     session: owner ? { id: owner, provider: commander?.provider ?? 'unknown' } : null,
     kind: gate ? 'flow' : 'dispatch',
     tier: gate?.tier ?? null,
-    status: now.status as TaskStatus,
+    status,
     phase: gate
       ? (gate.next?.phase ?? gate.history.at(-1)?.phase ?? null)
       : (state.phase ?? state.role ?? null),
-    reason: now.reason,
-    terminals: now.terminals,
+    reason,
+    terminals: [...sightings.values()].flatMap(({ terminal }) => terminal ?? []),
     startedAt: runIds[0] ? dispatchedAt(runIds[0]) : null,
-    updatedAt: iso(updatedAt),
+    updatedAt: updatedAt.toISOString(),
   };
 }
 
 const daysSchema = z.coerce.number().positive();
+
+function isInside(folder: string, project: string | null) {
+  if (project === null) return false;
+  const path = relative(folder, canonical(project));
+  return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path);
+}
+
+/** 所有帳號和專案的任務，最近動過的在前面。 */
+export async function listTasks(filter: { profile?: string; folder?: string; days?: string }) {
+  if (filter.profile !== undefined) accountOf(filter.profile);
+  const { success, data: days } = daysSchema.safeParse(filter.days ?? DEFAULT_DAYS);
+  if (!success) throw Error('--days 要大於 0');
+  const folder = filter.folder === undefined ? undefined : canonical(filter.folder);
+  const { tasks: records, unreadable } = readTasks(Date.now() - days * DAY_MS, filter.profile);
+  const terminals = terminalHost();
+  const summaries = await Promise.all(
+    records
+      .filter(({ project }) => folder === undefined || isInside(folder, project))
+      .map(async (record) => {
+        try {
+          return summarize(await observe(record, terminals));
+        } catch {
+          // 格式看起來對，內容卻判斷不了，也算讀不到，不能讓其他任務跟著列不出來。
+          unreadable.push(stateFile(record.dir));
+          return [];
+        }
+      }),
+  );
+  const tasks = summaries.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { version: VERSION, generatedAt: new Date().toISOString(), tasks, unreadable };
+}
 
 interface Stage {
   runId: string | null;
@@ -190,86 +259,112 @@ const UNTOUCHED: Stage = {
   tokens: null,
 };
 
-/** 所有帳號和專案的任務，最近動過的在前面。 */
-export async function listTasks(filter: { profile?: string; folder?: string; days?: string }) {
-  if (filter.profile !== undefined) accountOf(filter.profile);
-  const { success, data: days } = daysSchema.safeParse(filter.days ?? DEFAULT_DAYS);
-  if (!success) throw Error('--days 要大於 0');
-  const since = Date.now() - days * DAY_MS;
-  const folder = filter.folder === undefined ? undefined : canonical(filter.folder);
-  const isInside = (project: string | null) =>
-    !folder || (project !== null && (canonical(project) + sep).startsWith(folder + sep));
+/** 指示還沒寫好或不見了，就用流程紀錄裡有的。 */
+function describe(runId: string, saved: Job | undefined, run: Run | undefined): Stage {
+  const { spec, result } = run ?? {};
+  const worker = spec?.team?.worker;
+  const role = worker?.role ?? saved?.role ?? null;
+  const { input_tokens: input = null, output_tokens: output = null } = result?.usage ?? {};
+  return {
+    ...UNTOUCHED,
+    runId,
+    phase: worker?.phase ?? saved?.phase ?? role,
+    role,
+    provider: spec?.provider ?? saved?.provider ?? null,
+    model: spec?.model ?? saved?.model ?? null,
+    alias: worker?.model ?? saved?.alias ?? null,
+    effort: spec?.effort ?? saved?.effort ?? null,
+    terminal: spec ? terminalName(spec) : (saved?.terminalName ?? null),
+    startedAt: result?.started_at ?? dispatchedAt(runId),
+    finishedAt: result?.finished_at ?? null,
+    tokens: input === null && output === null ? null : { input, output },
+  };
+}
 
-  const { tasks: records, unreadable } = readTasks(since, filter.profile);
-  const terminals = terminalHost();
-  const tasks = await Promise.all(
-    records
-      .filter(({ project }) => isInside(project))
-      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-      .map((record) => summarize(record, terminals)),
+/** 停住的那一步要重做時，排在最前面的就是它自己，已經列在做過的裡面。 */
+function upcoming(gate: Gate, last: Stage | undefined) {
+  const isListed =
+    gate.status === 'running' ||
+    (gate.status === 'paused' && last !== undefined && last.phase === gate.queue[0]?.phase);
+  return isListed ? gate.queue.slice(1) : gate.queue;
+}
+
+function stagesOf({ record, sightings, held }: Observation, full: boolean) {
+  const { dir, gate, state } = record;
+  const jobs = jobsOf(record).flatMap(({ runId, ...job }) => (runId ? [{ ...job, runId }] : []));
+  const history = gate?.history ?? [];
+  const accepted = new Set(
+    gate?.decisions.filter(({ kind }) => kind === 'accept').map(({ runId }) => runId),
   );
-  return { version: VERSION, generatedAt: iso(new Date()), tasks, unreadable };
+  const unreadable: string[] = [];
+  const stages: Stage[] = [];
+  const runIds = new Set([...history, ...jobs].map(({ runId }) => runId as string));
+  const recorded = new Set(history.map(({ runId }) => runId as string));
+  const ordered = new Set([...recorded, ...runIdsOf(dir), ...runIds]);
+  for (const runId of ordered) {
+    const job = jobs.find((entry) => entry.runId === runId);
+    const saved = job ?? history.find((entry) => entry.runId === runId);
+    const { run, unreadable: isBroken } = readRun(dir, runId);
+    if (isBroken || (!run && !saved)) unreadable.push(runFolder(dir, runId));
+    if (!run && !saved) continue;
+    const stage = describe(runId, saved, run);
+    if (full)
+      Object.assign(stage, {
+        brief: run?.spec.prompt ?? null,
+        report: run?.result?.report ?? null,
+      });
+    const isPending = job && state.outcome === 'running' && !run?.result;
+    if (isPending) {
+      const seen = sightings.get(runId)?.seen ?? 'none';
+      stages.push({ ...stage, status: seen !== 'none' ? seen : held ? 'running' : 'lost' });
+      continue;
+    }
+    const isSettled = state.outcome !== 'running' || !job;
+    try {
+      const conclusion = settleRun(
+        stage.role ?? undefined,
+        isSettled ? saved : undefined,
+        run?.result ?? null,
+      );
+      stages.push({
+        ...stage,
+        ...conclusion,
+        ...(accepted.has(saved?.runId) && { status: 'accepted' }),
+      });
+    } catch {
+      unreadable.push(runFolder(dir, runId));
+    }
+  }
+  const blank = full ? { ...UNTOUCHED, brief: null, report: null } : UNTOUCHED;
+  const waiting = gate ? upcoming(gate, stages.at(-1)) : [];
+  return {
+    stages: [...stages, ...waiting.map(({ role, phase }): Stage => ({ ...blank, role, phase }))],
+    unreadable,
+  };
 }
 
 /** 一件任務的每個階段。簡報、回報全文和決定的原因要 full 才給，因為看的程式可能把內容送到別的地方。 */
 export async function showTask(id: string, full: boolean) {
-  const record = findTask(id);
-  const { dir, gate, state } = record;
-  const terminals = terminalHost();
-  const { runs, unreadable } = readRuns(dir);
-  const current = new Set((state.parallel ?? [state]).map(({ runId }) => runId));
-  const isActive = state.outcome === 'running' && isHeld(join(dir, 'active'), state.task);
-  const accepted = new Set(
-    gate?.decisions.filter(({ kind }) => kind === 'accept').map(({ runId }) => runId),
-  );
-
-  async function stageOf(run: Run): Promise<Stage> {
-    const { spec, result } = run;
-    const { role, phase = role, model: alias } = spec.team?.worker ?? {};
-    const { input_tokens: input = null, output_tokens: output = null } = result?.usage ?? {};
-    const about = {
-      ...UNTOUCHED,
-      runId: spec.run_id,
-      phase: phase ?? null,
-      role: role ?? null,
-      provider: spec.provider,
-      model: spec.model,
-      alias: alias ?? null,
-      effort: spec.effort,
-      terminal: terminalName(spec),
-      startedAt: result?.started_at ?? dispatchedAt(spec.run_id),
-      finishedAt: result?.finished_at ?? null,
-      tokens: input === null && output === null ? null : { input, output },
-      ...(full && { brief: spec.prompt, report: result?.report ?? null }),
+  const found = findTask(id);
+  try {
+    const observation = await observe(found, terminalHost());
+    const { gate } = observation.record;
+    const { stages, unreadable } = stagesOf(observation, full);
+    return {
+      version: VERSION,
+      generatedAt: new Date().toISOString(),
+      task: summarize(observation),
+      approval: gate?.approval ?? null,
+      decisions: (gate?.decisions ?? []).map(({ kind, phase, at, reason }) => ({
+        kind,
+        phase,
+        at,
+        ...(full && { reason: reason ?? null }),
+      })),
+      stages,
+      unreadable,
     };
-    if (!result) {
-      const seen = await watch(terminals, run);
-      const active = isActive && current.has(spec.run_id);
-      return { ...about, status: seen !== 'gone' ? seen : active ? 'running' : 'lost' };
-    }
-    const settled = settle(role, judgeRun(result, { state: 'missing' }, role));
-    return { ...about, ...settled, ...(accepted.has(spec.run_id) && { status: 'accepted' }) };
+  } catch {
+    throw unreadableTask(found.dir);
   }
-
-  const waiting = gate?.status === 'running' ? gate.queue.slice(1) : (gate?.queue ?? []);
-  const upcoming = waiting.map(({ role, phase }): Stage => ({
-    ...UNTOUCHED,
-    phase,
-    role,
-    ...(full && { brief: null, report: null }),
-  }));
-  return {
-    version: VERSION,
-    generatedAt: iso(new Date()),
-    task: await summarize(record, terminals),
-    approval: gate?.approval ?? null,
-    decisions: (gate?.decisions ?? []).map(({ kind, phase, at, reason }) => ({
-      kind,
-      phase,
-      at,
-      ...(full && { reason: reason ?? null }),
-    })),
-    stages: [...(await Promise.all(runs.map(stageOf))), ...upcoming],
-    unreadable,
-  };
 }

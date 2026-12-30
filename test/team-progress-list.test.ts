@@ -48,6 +48,7 @@ test('清單可以用帳號、資料夾和天數篩選，預設最近 7 天', (t
   team.ok(['search', '--task', 'two', '--profile', 'personal', ...HEADLESS], 'brief', {}, second);
   assert.deepEqual(names(team.list('--profile', 'personal')), ['two']);
   assert.deepEqual(names(team.list(first!)), ['inner', 'one'], '名字開頭一樣的資料夾不算在裡面');
+  assert.deepEqual(names(team.list('/')), ['inner', 'one', 'two']);
   assert.deepEqual(names(team.ok(['list', '.'], '', {}, second)), ['two']);
 
   const old = new Date(Date.now() - 8 * DAY_MS);
@@ -175,12 +176,23 @@ test('沒有任務就是空清單，不算錯誤', (t) => {
 test('有紀錄壞掉時其他照列，壞的列出檔案位置，不附內容', (t) => {
   const team = setup(t);
   for (const task of ['good', 'broken', 'odd']) team.dispatch('search', task, 'brief');
-  const [broken, odd] = ['broken', 'odd'].map(team.stateFile);
+  team.dispatch('review', 'findings', 'reject-fixture');
+  team.dispatch('search', 'parallel', 'brief');
+  const [broken, odd, findings, parallel] = ['broken', 'odd', 'findings', 'parallel'].map(
+    team.stateFile,
+  );
   writeFileSync(broken!, '{"task": "SECRET-CONTENT');
   writeFileSync(odd!, '[]');
+  const edit = (file: string, change: (state: any) => object) =>
+    writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, 'utf8')))));
+  edit(parallel!, (state) => ({ ...state, parallel: [] }));
+  edit(findings!, (state) => ({
+    ...state,
+    report: { ...state.report, verdict: 'approve', evidence: ['x'], findings: [null] },
+  }));
   const listed = team.list();
   assert.deepEqual(names(listed), ['good']);
-  assert.deepEqual(listed.unreadable.sort(), [broken, odd].sort());
+  assert.deepEqual(listed.unreadable.sort(), [broken, odd, findings, parallel].sort());
   assert.doesNotMatch(JSON.stringify(listed), /SECRET-CONTENT/);
 });
 

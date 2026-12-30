@@ -73,21 +73,21 @@ node skills/team/scripts/team.ts show ID
 
 ## 狀態
 
-| 狀態                 | 意思                                | 任務 | 階段 |
-| -------------------- | ----------------------------------- | ---- | ---- |
-| `ready`              | 可以派下一步                        | ●    |      |
-| `running`            | 執行中                              | ●    | ●    |
-| `waiting_permission` | Worker 停下來，等使用者在終端機核准 | ●    | ●    |
-| `awaiting_approval`  | 規劃做完，等使用者核准規格          | ●    |      |
-| `needs_decision`     | 等使用者決定                        | ●    | ●    |
-| `paused`             | 停住了，看 `reason`                 | ●    | ●    |
-| `lost`               | 中斷了，用 `continue` 接回          | ●    | ●    |
-| `unknown`            | 連不上 Herdr，無法確認              | ●    | ●    |
-| `changes_requested`  | 審查或驗證退回                      | ●    | ●    |
-| `failed`             | 執行失敗                            | ●    | ●    |
-| `done`               | 做完了。`flow` 是整個流程都通過     | ●    | ●    |
-| `accepted`           | 退回了，但使用者接受差異            |      | ●    |
-| `pending`            | 還沒輪到                            |      | ●    |
+| 狀態                 | 意思                                            | 任務 | 階段 |
+| -------------------- | ----------------------------------------------- | ---- | ---- |
+| `ready`              | 可以派下一步                                    | ●    |      |
+| `running`            | 執行中                                          | ●    | ●    |
+| `waiting_permission` | Worker 停下來，等使用者在終端機核准或信任資料夾 | ●    | ●    |
+| `awaiting_approval`  | 規劃做完，等使用者核准規格                      | ●    |      |
+| `needs_decision`     | 等使用者決定                                    | ●    | ●    |
+| `paused`             | 停住了，看 `reason`                             | ●    | ●    |
+| `lost`               | 中斷了，用 `continue` 接回                      | ●    | ●    |
+| `unknown`            | 連不上 Herdr，無法確認                          | ●    | ●    |
+| `changes_requested`  | 審查或驗證退回                                  | ●    | ●    |
+| `failed`             | 執行失敗                                        | ●    | ●    |
+| `done`               | 做完了。`flow` 是整個流程都通過                 | ●    | ●    |
+| `accepted`           | 退回了，但使用者接受差異                        |      | ●    |
+| `pending`            | 還沒輪到                                        |      | ●    |
 
 主對話自己做的階段沒有紀錄，所以單獨派的任務通常只看得到審查和驗證。
 
