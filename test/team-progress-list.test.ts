@@ -6,7 +6,9 @@ import {
   existsSync,
   globSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -122,6 +124,24 @@ for (const [name, role, brief, status] of [
     );
   });
 }
+
+test('同一個 ID 重新跑過流程，開始時間算最早那次，對話算最近那次', (t) => {
+  const team = setup(t);
+  team.begin('demo');
+  team.dispatch('plan', 'demo', 'plan-fixture');
+  const runs = join(dirname(team.stateFile('demo')), 'runs');
+  const earlier = join(runs, 'run-20200102-030405-abcd');
+  renameSync(join(runs, readdirSync(runs)[0]!), earlier);
+  const spec = JSON.parse(readFileSync(join(earlier, 'spec.json'), 'utf8'));
+  spec.team.commander.sessionId = 'earlier';
+  writeFileSync(join(earlier, 'spec.json'), JSON.stringify(spec));
+  rmSync(team.stateFile('demo'));
+
+  team.begin('demo');
+  team.dispatch('plan', 'demo', 'plan-fixture');
+  const { startedAt, session } = team.find('demo');
+  assert.deepEqual([startedAt, session.id], ['2020-01-02T03:04:05.000Z', 'commander']);
+});
 
 test('Worker 停下來等核准或斷掉，狀態馬上跟著變', async (t) => {
   const team = setup(t);

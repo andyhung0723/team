@@ -24,6 +24,7 @@ import {
   recordFile,
   refresh,
   runFolder,
+  runIdsOf,
   unreadableTask,
   type Job,
   type Run,
@@ -184,13 +185,15 @@ function stageOfJob(phase: string | undefined, role: string | undefined) {
 }
 
 /** 主對話在最後一次派工之後自己做的階段。Worker 還在跑，或流程由 begin 控制時，以派工的紀錄為準。 */
-function currentOwnStep({ record }: Observation, runIds: string[]): OwnStep | undefined {
-  const { own, gate, state, dispatchUpdatedAt } = record;
+function currentOwnStep({ record }: Observation): OwnStep | undefined {
+  const { dir, own, gate, state, dispatchUpdatedAt } = record;
   if (!own.length || gate || state.outcome === 'running') return;
+  const runIds = dispatchesOf(dir, record);
   const [latest] = jobsOf(record);
   const stage = stageOfJob(latest?.phase ?? state.phase, latest?.role ?? state.role);
-  const isLatest = (index: number) => index === runIds.length - 1;
-  const step = ownSteps(own, runIds, (index) => (isLatest(index) ? stage : undefined)).at(-1);
+  // 只看最後一次派工之後的，之前派了什麼不影響。
+  const stages = runIds.map((_, index) => (index === runIds.length - 1 ? stage : undefined));
+  const step = ownSteps(own, runIds, stages).at(-1);
   if (step?.position !== runIds.length) return;
   return !dispatchUpdatedAt || Date.parse(step.last.at) > +dispatchUpdatedAt ? step : undefined;
 }
@@ -198,8 +201,8 @@ function currentOwnStep({ record }: Observation, runIds: string[]): OwnStep | un
 function summarize(observation: Observation) {
   const { record, looks } = observation;
   const { id, dir, project, state, gate, updatedAt, own } = record;
-  const runIds = dispatchesOf(dir, record);
-  const current = currentOwnStep(observation, runIds);
+  const runIds = runIdsOf(dir);
+  const current = currentOwnStep(observation);
   const { status, reason } = current
     ? { status: 'started' as const, reason: null }
     : statusOf(observation);
@@ -362,7 +365,7 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
   );
   const unreadable = record.isOwnDamaged ? [ownStagesFile(dir)] : [];
   const dispatched: Stage[] = [];
-  const stageNames: (string | undefined)[] = [];
+  const stageOfRuns: (string | undefined)[] = [];
   const runIds = dispatchesOf(dir, record);
   for (const [index, runId] of runIds.entries()) {
     const job = jobs.find((entry) => entry.runId === runId);
@@ -372,7 +375,7 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
     if (isBroken || (!run && !saved)) unreadable.push(runFolder(dir, runId));
     if (!run && !saved) continue;
     const stage = describe(runId, saved, run);
-    stageNames[index] = stageOfJob(stage.phase ?? undefined, stage.role ?? undefined);
+    stageOfRuns[index] = stageOfJob(stage.phase ?? undefined, stage.role ?? undefined);
     if (full)
       Object.assign(stage, {
         brief: run?.spec.prompt ?? null,
@@ -400,7 +403,7 @@ function stagesOf({ record, looks, held }: Observation, full: boolean) {
     }
   }
   const extra = full ? { brief: null, report: null } : {};
-  const own = ownSteps(record.own, runIds, (index) => stageNames[index]);
+  const own = ownSteps(record.own, runIds, stageOfRuns);
   const stages = [...runIds, null].flatMap((_, index) => [
     ...own
       .filter(({ position }) => position === index)

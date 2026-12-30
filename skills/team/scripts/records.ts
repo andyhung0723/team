@@ -130,8 +130,8 @@ export function readRun(dir: string, runId: string): { run?: Run; unreadable: bo
   }
 }
 
-/** 名稱裡的時間只到秒，同一秒的再看指示是什麼時候寫的。 */
-function runFolders(dir: string): string[] {
+/** 照派工的時間。名稱裡的時間只到秒，同一秒的再看指示是什麼時候寫的。 */
+export function runIdsOf(dir: string): string[] {
   const writtenAt = (runId: string) =>
     statSync(specFile(dir, runId), { throwIfNoEntry: false })?.mtimeMs ?? 0;
   return subfolders(join(dir, 'runs'))
@@ -143,13 +143,11 @@ function runFolders(dir: string): string[] {
 
 export const jobsOf = ({ state }: Dispatches): Job[] => state.parallel ?? [state];
 
-/** 每一次派工，照先後。剛派出去、指示還沒寫好的只有 state.json 裡有。 */
+/** 每一次派工，流程走過的在前面。剛派出去、指示還沒寫好的只有 state.json 裡有。 */
 export function dispatchesOf(dir: string, { state, gate }: Dispatches): string[] {
   const jobs = jobsOf({ state });
   const recorded = (gate?.history ?? []).map(({ runId }) => runId as string);
-  return [
-    ...new Set([...recorded, ...runFolders(dir), ...jobs.flatMap(({ runId }) => runId ?? [])]),
-  ];
+  return [...new Set([...recorded, ...runIdsOf(dir), ...jobs.flatMap(({ runId }) => runId ?? [])])];
 }
 
 function parseState(text: string): Dispatches {
@@ -165,7 +163,7 @@ export function noteStage(dir: string, stage: Stage, commander: ReturnType<typeo
   appendOwnStage(dir, {
     stage,
     at: new Date().toISOString(),
-    after: dispatched ? jobsOf(dispatched).flatMap(({ runId }) => runId ?? []) : [],
+    after: dispatched ? dispatchesOf(dir, dispatched) : [],
     session: commander?.sessionId,
     provider: commander?.provider,
   });
