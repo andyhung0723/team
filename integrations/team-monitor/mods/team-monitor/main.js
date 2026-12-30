@@ -555,11 +555,11 @@ export default class TeamMonitor extends View {
 
     if (this.view === 'environment') return shell.child(body.child(this.environment(d)));
     if (this.view === 'flow') {
-      const select = (task, cx) => {
-        this.task = task;
+      const select = (id, cx) => {
+        this.selected = id;
         cx.notify();
       };
-      return shell.child(body.child(flowPage(d.flows, this.task, select, this.width())));
+      return shell.child(body.child(flowPage(d, this.selected, select, this.width())));
     }
     if (this.view === 'quota') {
       const refresh = (cx) => {

@@ -9,6 +9,7 @@ from datetime import datetime
 
 import environment
 import flow
+import progress
 import quota
 from metrics import Cache, counts, digest, num
 
@@ -338,32 +339,28 @@ def workers(cache, provider, profile, session, links):
             account, source, model, role, _, task, _ = spec
             expected = digest(json.dumps([task, account, role, source, model]))
             if account == profile and task and links.get(path.parent.name) == expected:
-                yield path.parents[2], worker(cache, path.parent, spec)
+                yield worker(cache, path.parent, spec)
         elif (
             commander.get("sessionId") == session
             and commander.get("profile") == profile
             and commander.get("provider") in (provider, "unknown")
         ):
-            yield path.parents[2], worker(cache, path.parent, spec)
+            yield worker(cache, path.parent, spec)
 
 
-def flows(found, session, entries):
-    """found 是歸屬這個對話的派工。尚未派出第一個 Worker 的流程只能從 owner 認。"""
-    tasks = {}
-    for directory, run in found:
-        tasks.setdefault(directory, []).append(run)
-    for path in (HOME / ".local/share/claude-team").glob("*/projects/*/*/state.json"):
-        if not (path.parent / "runs").exists():
-            if (read(path).get("workflow") or {}).get("owner") == session:
-                tasks[path.parent] = []
+def flows(db, session, runs, entries):
+    """這段對話最近的 Team 任務。讀不到時只有流程頁說明原因，其他頁照常。"""
+    try:
+        tasks = progress.tasks(db, HOME, "--conversation=" + session, "--stages")
+    except progress.Unavailable as error:
+        return dict(flows=[], flowProblem=str(error))
+    known = {run["runId"]: run for run in runs}
+    addresses = {
+        t.get("name"): t["address"] for t in entries if t.get("state") == "live"
+    }
     now = int(time.time() * 1000)
-    result = []
-    for directory, runs in tasks.items():
-        path = directory / "state.json"
-        state = read(path)
-        if state:
-            result.append(flow.build(state, runs, entries, now, milliseconds(path)))
-    return flow.order(result)
+    found = [flow.build(task, known, addresses, now) for task in tasks]
+    return dict(flows=flow.order([f for f in found if f["nodes"]]), flowProblem=None)
 
 
 def context_limit(window, known):
@@ -419,42 +416,26 @@ def owners(db, entries):
     return found
 
 
-def latest_workflows():
-    """同一個對話開了新流程，舊流程就算停著也不必再提醒。"""
-    latest = {}
-    oldest = time.time() * 1000 - flow.DAY_MS
-    for path in (HOME / ".local/share/claude-team").glob("*/projects/*/*/state.json"):
-        updated = milliseconds(path)
-        if updated < oldest:
-            continue
-        state = read(path)
-        owner = (state.get("workflow") or {}).get("owner")
-        if owner and updated > latest.get(owner, (0,))[0]:
-            latest[owner] = (updated, path.parent, state)
-    return latest
-
-
 def stalled(db, entries):
-    now = int(time.time() * 1000)
-    found = {}
-    for owner, (updated, directory, state) in latest_workflows().items():
-        result = directory / "runs" / str(state.get("runId")) / "result.json"
-        delivered = milliseconds(result) if result.exists() else None
-        status = flow.stall(state, entries, now, updated, delivered)
-        if status:
-            found[owner] = dict(
-                key=digest(str(directory)),
-                task=state["task"],
-                phase=flow.stopped_phase(state["workflow"]),
-                status=status,
-                reason=state["workflow"].get("reason"),
-                updatedAt=updated,
-            )
+    """沒有 Worker 在處理、也還沒做完的流程。同一段對話只看最近的一個，開了新的就不再提醒舊的。"""
+    latest = {}
+    for task in progress.tasks(db, HOME, "--days", "1"):
+        if task["kind"] == "flow" and task["session"]:
+            latest.setdefault(task["session"]["id"], task)
+    found = {k: task for k, task in latest.items() if task["status"] in flow.STOPPED}
     addresses = owners(db, entries) if found else {}
     return [
-        dict(entry, terminal=addresses[owner])
-        for owner, entry in found.items()
-        if owner in addresses
+        dict(
+            key=digest(task["id"]),
+            task=task["task"],
+            phase=flow.stopped_phase(task),
+            status=task["status"],
+            reason=task["reason"],
+            updatedAt=flow.milliseconds(task["updatedAt"]),
+            terminal=addresses[session],
+        )
+        for session, task in found.items()
+        if session in addresses
     ]
 
 
@@ -467,8 +448,8 @@ def collect(cache, provider, log, entries=()):
     state["partial"] = bool(state.get("partial") or state["malformed"])
     if provider == "claude":
         state["window"] = context_window(cache.db, session)
-    found = list(workers(cache, provider, profile, session, state.pop("links", {})))
-    runs = sorted((run for _, run in found), key=lambda r: r["runId"], reverse=True)
+    found = workers(cache, provider, profile, session, state.pop("links", {}))
+    runs = sorted(found, key=lambda run: run["runId"], reverse=True)
     total = state["session"].copy()
     total["kinds"] = total["kinds"].copy()
     for run in runs:
@@ -483,7 +464,7 @@ def collect(cache, provider, log, entries=()):
         team=total,
         workers=runs,
         teamPartial=any(r["partial"] for r in runs),
-        flows=flows(found, session, entries),
+        **flows(cache.db, session, runs, entries),
     )
     return state
 
@@ -659,7 +640,10 @@ def current_log(db, t, provider):
 def respond(cache, request):
     entries = terminals()
     if request.get("action") == "stalled":
-        return dict(status="ready", flows=stalled(cache.db, entries))
+        try:
+            return dict(status="ready", flows=stalled(cache.db, entries))
+        except progress.Unavailable:
+            return dict(status="error")
     t = terminal(request.get("terminal", ""), entries)
     fg = t.get("foreground") or {}
     provider = provider_of(fg)
