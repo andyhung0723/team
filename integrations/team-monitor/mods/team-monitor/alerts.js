@@ -9,6 +9,8 @@ import {
 } from 'herdr';
 import { phaseLabel, stallLabel } from './flow.js';
 
+// 後面是改名前的標籤，更新時還在跑的 Worker 仍然用它
+const WORKER_OWNERS = ['team', 'control-plane'];
 const APPROVAL_MS = 1500;
 const STALL_MS = 60_000;
 // 預設幾秒就消失，人不在座位會錯過。狀況解除時會主動收掉
@@ -63,7 +65,7 @@ function isLookingAt(address) {
 function approvals() {
   return terminals()
     .filter((t) => t.state === 'live' && t.status === 'blocked')
-    .filter((t) => t.labels?.owner === 'control-plane')
+    .filter((t) => WORKER_OWNERS.includes(t.labels?.owner))
     .map((t) => ({
       key: t.address,
       seen: isLookingAt(t.address),
