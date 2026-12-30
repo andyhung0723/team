@@ -4,8 +4,8 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const HC_TIMEOUT_MS = 15_000;
-/** 用這個標籤認出控制面自己開的終端機，使用者的其他終端機一律不碰。 */
-const OWNER_LABEL = 'owner=control-plane';
+/** 用這個標籤認出 Worker 的終端機。Team Monitor 和使用者自己的 Herdr 模組都會看，改名會讓它們認不得。 */
+const OWNER_LABEL = 'owner=team';
 
 export interface TerminalLaunch {
   /** 終端機名稱，在執行中的終端機裡不能重複。 */

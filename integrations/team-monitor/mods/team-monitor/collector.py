@@ -18,6 +18,8 @@ DEFAULT_ACCOUNTS = {
     "default": {"claude": "~/.claude", "codex": "~/.codex"},
 }
 PROVIDERS = ("claude", "codex", "agy")
+# 後面是改名前的標籤，更新時還在跑的 Worker 仍然用它
+WORKER_OWNERS = ("team", "control-plane")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 CODEX_STATUS = re.compile(r"^(?:[\u2800-\u28ff●]|\[ ! \]) ")
 CODEX_NAME_LIMIT = 48
@@ -77,13 +79,17 @@ def terminals():
     return list(data.get("terminals", {}).values())
 
 
+def is_worker(t):
+    return (t.get("labels") or {}).get("owner") in WORKER_OWNERS
+
+
 def terminal(address, entries):
     if not re.fullmatch(r"t[a-z0-9]+", address):
         return {}
     live = {x["address"]: x for x in entries if x.get("state") == "live"}
     current = live.get(address, {})
     for _ in range(8):
-        if (current.get("labels") or {}).get("owner") != "control-plane":
+        if not is_worker(current):
             break
         current = live.get(current.get("parent"), {})
     return current
@@ -405,8 +411,7 @@ def owners(db, entries):
     found = {}
     for t in entries:
         provider = provider_of(t.get("foreground") or {})
-        worker = (t.get("labels") or {}).get("owner") == "control-plane"
-        if t.get("state") != "live" or worker or not provider:
+        if t.get("state") != "live" or is_worker(t) or not provider:
             continue
         log = current_log(db, t, provider)
         if log:
