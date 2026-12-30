@@ -127,7 +127,7 @@ if(!codex)save(file.replace('_full',''),lines.map(x=>x.type==='PLANNER_RESPONSE'
     }
   writeExecutable(
     join(bin, 'hc'),
-    `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 const args = process.argv.slice(2);
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
@@ -162,6 +162,9 @@ if (args[0] === 'ls') {
   writeFileSync(${JSON.stringify(hcPath)} + args[args.indexOf('--name') + 1] + '.screen', result.stdout);
   writeFileSync(${JSON.stringify(hcPath)} + args[args.indexOf('--name') + 1], String(result.status));
   console.log(JSON.stringify({ name: args[args.indexOf('--name') + 1] }));
+} else if (args[0] === 'get' && !existsSync(${JSON.stringify(hcPath)} + args.at(-1) + (process.env.TEST_BACKGROUND ? '.pid' : ''))) {
+  console.log(JSON.stringify({ error: { kind: 'not_found', message: 'no terminal' } }));
+  process.exit(3);
 } else if (args[0] === 'get' && process.env.TEST_BACKGROUND) {
   const live = alive(Number(readFileSync(${JSON.stringify(hcPath)} + args.at(-1) + '.pid', 'utf8')));
   console.log(JSON.stringify(live ? { state: 'live' } : { state: 'finished', exit_code: 0, signal: null }));
@@ -210,9 +213,9 @@ if (args[0] === 'ls') {
     },
     release: () => writeFileSync(releasePath, ''),
     workerPid: (name: string) => Number(readFileSync(hcPath + name + '.pid', 'utf8')),
-    call(args: string[], input: string, environment: NodeJS.ProcessEnv = {}) {
+    call(args: string[], input: string, environment: NodeJS.ProcessEnv = {}, cwd = work) {
       return spawnSync(process.execPath, [CLI_PATH, ...args], {
-        cwd: work,
+        cwd,
         env: environmentWith(environment),
         input,
         encoding: 'utf8',
