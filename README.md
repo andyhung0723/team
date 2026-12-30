@@ -90,7 +90,7 @@ node skills/team/scripts/team.ts config skills reset implement --shared
 node skills/team/scripts/team.ts guide implement
 ```
 
-`config skills` alone lists the skills of each stage, which layer added them and whether they are installed. `reset` clears one layer, so give it the same flags you used to add. `guide` prints the guide and the skills of one stage.
+`config skills` alone lists the skills of each stage, which layer added them and whether they are installed. `reset` clears one layer, so give it the same flags you used to add. `guide` prints the guide and the skills of one stage. With `--task ID` it also records that the stage started, so `list` and `show` include the stages done in the main conversation.
 
 Stage names are the file names of the [stage guides](skills/team/stages/README.md): understanding a project is `explore`, the final check is `final-check`.
 

@@ -8,6 +8,7 @@ import { runIdSchema, type RunSpec } from '../../../src/executor/run-spec.ts';
 import { projectKey, recordsRoot } from '../../../src/executor/team-mode.ts';
 import { save } from './config.ts';
 import { gateOf, type Gate } from './gate.ts';
+import { ownStagesFile, readOwnStages, type OwnStage } from './own-stages.ts';
 
 const KEY_LENGTH = 12;
 
@@ -39,10 +40,15 @@ export interface TaskRecord {
   dir: string;
   project: string | null;
   updatedAt: Date;
+  /** state.json 最後一次寫下的時間，還沒派過工就沒有。 */
+  dispatchUpdatedAt?: Date;
   /** state.json 的原文，用來看讀完之後有沒有又變了。 */
   text: string;
   state: z.infer<typeof stateSchema>;
   gate?: Gate;
+  own: OwnStage[];
+  /** 主對話的紀錄有幾行讀不懂。 */
+  isOwnDamaged: boolean;
 }
 
 export interface Run {
@@ -59,7 +65,13 @@ const subfolders = (path: string) =>
     : [];
 
 const projectsOf = (profile: string) => join(recordsRoot(), profile, 'projects');
-export const stateFile = (dir: string) => join(dir, 'state.json');
+const stateFile = (dir: string) => join(dir, 'state.json');
+
+/** 整件任務讀不到時要看哪個檔案。還沒派過工的只有主對話自己的紀錄。 */
+export const recordFile = (dir: string) =>
+  existsSync(stateFile(dir)) || !existsSync(ownStagesFile(dir))
+    ? stateFile(dir)
+    : ownStagesFile(dir);
 
 /** 紀錄的資料夾名稱是專案路徑的雜湊，看不出是哪裡，所以另外記下來。 */
 export function rememberProject(projectRecords: string, path: string) {
@@ -125,12 +137,21 @@ export function runIdsOf(dir: string): string[] {
     .map(({ runId }) => runId);
 }
 
+const modifiedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtime;
+
 function parseTask(id: string, dir: string, project: string | null): TaskRecord {
-  const file = stateFile(dir);
-  const updatedAt = statSync(file).mtime;
-  const text = readFileSync(file, 'utf8');
+  const { own, isDamaged: isOwnDamaged } = readOwnStages(dir);
+  const ownUpdatedAt = modifiedAt(ownStagesFile(dir));
+  const dispatchUpdatedAt = modifiedAt(stateFile(dir));
+  const updatedAt = new Date(Math.max(+(dispatchUpdatedAt ?? 0), +(ownUpdatedAt ?? 0)));
+  const common = { id, dir, project, updatedAt, own, isOwnDamaged };
+  if (!dispatchUpdatedAt && own.length) {
+    const [profile = '', , task = ''] = id.split('/');
+    return { ...common, text: '', state: { profile, task } };
+  }
+  const text = readFileSync(stateFile(dir), 'utf8');
   const state = stateSchema.parse(JSON.parse(text));
-  return { id, dir, project, updatedAt, text, state, gate: gateOf(state) };
+  return { ...common, dispatchUpdatedAt, text, state, gate: gateOf(state) };
 }
 
 /** 重讀同一件任務。 */
@@ -161,10 +182,11 @@ export function readTasks({ since, profile, includes }: Filter) {
     }
   }
   /** 查不到時間的也留著，讀的時候會列進 unreadable。 */
-  function isRecent(file: string) {
+  function isRecent(dir: string) {
     try {
-      const state = statSync(file, { throwIfNoEntry: false });
-      return state !== undefined && state.mtimeMs >= since;
+      return [stateFile(dir), ownStagesFile(dir)].some(
+        (file) => +(modifiedAt(file) ?? -1) >= since,
+      );
     } catch {
       return true;
     }
@@ -173,12 +195,15 @@ export function readTasks({ since, profile, includes }: Filter) {
     const projectRecords = join(projectsOf(name), key);
     const project = projectPath(projectRecords);
     if (project !== null && !includes(project)) return;
-    const fileOf = (task: string) => stateFile(join(projectRecords, task));
     attempt(projectRecords, () => {
-      const recent = subfolders(projectRecords).filter((task) => isRecent(fileOf(task)));
+      const recent = subfolders(projectRecords).filter((task) =>
+        isRecent(join(projectRecords, task)),
+      );
       if (!includes(project)) return;
-      for (const task of recent)
-        attempt(fileOf(task), () => tasks.push(readTask(name, key, task, project)));
+      for (const task of recent) {
+        const dir = join(projectRecords, task);
+        attempt(recordFile(dir), () => tasks.push(readTask(name, key, task, project)));
+      }
     });
   }
   for (const name of profile ? [profile] : subfolders(recordsRoot()))
@@ -189,7 +214,7 @@ export function readTasks({ since, profile, includes }: Filter) {
 }
 
 /** 不附上原始錯誤，JSON 的解析錯誤會帶出檔案內容。 */
-export const unreadableTask = (dir: string) => Error(`紀錄讀不到或格式不對：${stateFile(dir)}`);
+export const unreadableTask = (dir: string) => Error(`紀錄讀不到或格式不對：${recordFile(dir)}`);
 
 /** ID 是帳號、專案雜湊的開頭和任務名稱。 */
 export function findTask(id: string): TaskRecord {
