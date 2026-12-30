@@ -169,19 +169,22 @@ export function readTasks({ since, profile, includes }: Filter) {
       return true;
     }
   }
+  function readProject(name: string, key: string) {
+    const projectRecords = join(projectsOf(name), key);
+    const project = projectPath(projectRecords);
+    if (project !== null && !includes(project)) return;
+    const fileOf = (task: string) => stateFile(join(projectRecords, task));
+    attempt(projectRecords, () => {
+      const recent = subfolders(projectRecords).filter((task) => isRecent(fileOf(task)));
+      if (!includes(project)) return;
+      for (const task of recent)
+        attempt(fileOf(task), () => tasks.push(readTask(name, key, task, project)));
+    });
+  }
   for (const name of profile ? [profile] : subfolders(recordsRoot()))
-    for (const key of subfolders(projectsOf(name))) {
-      const projectRecords = join(projectsOf(name), key);
-      const fileOf = (task: string) => stateFile(join(projectRecords, task));
-      attempt(projectRecords, () => {
-        const recent = subfolders(projectRecords).filter((task) => isRecent(fileOf(task)));
-        if (!recent.length) return;
-        const project = projectPath(projectRecords);
-        if (!includes(project)) return;
-        for (const task of recent)
-          attempt(fileOf(task), () => tasks.push(readTask(name, key, task, project)));
-      });
-    }
+    attempt(projectsOf(name), () => {
+      for (const key of subfolders(projectsOf(name))) readProject(name, key);
+    });
   return { tasks, unreadable };
 }
 

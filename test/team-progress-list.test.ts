@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
+  chmodSync,
   existsSync,
   globSync,
   mkdirSync,
@@ -208,6 +209,34 @@ test('改版前的專案有任務的資料夾壞掉，其他任務照列，專�
   assert.deepEqual(names({ tasks }), ['good']);
   assert.equal(tasks[0].project, team.project);
   assert.deepEqual(unreadable, [team.stateFile('a-broken')]);
+});
+
+test('整個帳號的紀錄讀不到，其他帳號照列', (t) => {
+  const team = setup(t);
+  team.dispatch('search', 'good', 'brief');
+  const projects = join(team.records, 'locked/projects');
+  mkdirSync(dirname(projects));
+  writeFileSync(projects, '');
+  const listed = team.list();
+  assert.deepEqual(names(listed), ['good']);
+  assert.deepEqual(listed.unreadable, [projects]);
+});
+
+test('整個專案的紀錄讀不到，只有篩選別的資料夾時不列', (t) => {
+  const team = setup(t);
+  const other = team.folder('other');
+  team.dispatch('search', 'good', 'brief');
+  team.dispatch('search', 'hidden', 'brief', other);
+  const locked = dirname(dirname(team.stateFile('hidden')));
+  chmodSync(locked, 0o300); // 可以打開裡面的檔案，但列不出有哪些。
+  try {
+    assert.deepEqual(team.list().unreadable, [locked]);
+    assert.deepEqual(team.list(other).unreadable, [locked]);
+    const elsewhere = team.list(team.project);
+    assert.deepEqual([names(elsewhere), elsewhere.unreadable], [['good'], []]);
+  } finally {
+    chmodSync(locked, 0o700);
+  }
 });
 
 test('改版前的任務也列得出來，查不到專案就標不明', (t) => {

@@ -80,20 +80,26 @@ interface Observation {
 
 const jobsOf = ({ state }: TaskRecord): Job[] => state.parallel ?? [state];
 
-/** 紀錄、終端機和鎖分開讀，中途可能剛好交付。紀錄變了就重看一次，不拿新舊混在一起的判斷。 */
+/**
+ * 紀錄、終端機和鎖分開讀，中途可能剛好交付。紀錄變了就重看一次，不拿新舊混在一起的判斷。
+ * 重看時只沿用還在執行的，已經換下來的要重讀它的結果。
+ */
 async function observe(
   record: TaskRecord,
   terminals: Terminals,
-  looks: Observation['looks'] = new Map(),
+  earlier: Observation['looks'] = new Map(),
 ): Promise<Observation> {
   if (record.state.outcome !== 'running') return { record, looks: new Map(), held: false };
   const running = jobsOf(record).flatMap(({ runId }) => runId ?? []);
-  await Promise.all(
-    running.map(async (runId) => {
-      if (looks.get(runId)?.run) return;
-      const read = readRun(record.dir, runId);
-      looks.set(runId, { ...read, seen: read.run ? await look(terminals, read.run) : 'none' });
-    }),
+  const looks = new Map(
+    await Promise.all(
+      running.map(async (runId): Promise<[string, Look]> => {
+        const known = earlier.get(runId);
+        if (known?.run) return [runId, known];
+        const read = readRun(record.dir, runId);
+        return [runId, { ...read, seen: read.run ? await look(terminals, read.run) : 'none' }];
+      }),
+    ),
   );
   const held = isHeld(join(record.dir, 'active'), record.state.task);
   const latest = refresh(record);
