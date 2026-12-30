@@ -137,30 +137,69 @@ test('都在同一秒發生，也照實際的先後排', async (t) => {
   );
 });
 
-test('審查還在跑就先讀實作的說明，退回後再讀一次才開始修，任務會變成主對話在做', async (t) => {
+test('審查還在跑就先讀實作的說明，退回後重看審查不算接手，再讀實作才算', async (t) => {
   const team = setup(t);
-  await dispatchSlowly(team, 'demo', 'search');
+  await dispatchSlowly(team, 'demo');
   enter(team, 'implement');
   team.release();
-  await until(() => team.find('demo', BACKGROUND).status === 'done', 'Worker 交付');
+  await until(() => team.find('demo', BACKGROUND).status !== 'running', 'Worker 交付');
+  const delivered = team.find('demo');
+  enter(team, 'review');
+  const { updatedAt: _, ...unchanged } = team.find('demo');
+  assert.deepEqual({ ...unchanged, updatedAt: delivered.updatedAt }, delivered);
   enter(team, 'implement');
   assert.deepEqual([team.find('demo').status, team.find('demo').phase], ['started', 'implement']);
+  assert.deepEqual(
+    shown(team).map(([phase, executor]: string[]) => [phase, executor]),
+    [
+      ['review', 'team'],
+      ['implement', 'commander'],
+    ],
+  );
+});
+
+test('派工前讀了說明，又回頭改了一下才派，說明不會變成多一次審查', (t) => {
+  const team = setup(t);
+  for (const stage of ['implement', 'review', 'implement']) enter(team, stage);
+  team.dispatch('review', 'demo', 'approve-fixture');
   assert.deepEqual(shown(team), [
-    ['search', 'team', 'done'],
-    ['implement', 'commander', 'started'],
+    ['implement', 'commander', 'done'],
+    ['review', 'team', 'done'],
   ]);
+});
+
+test('改版前的派工沒有 ID，接著自己做時清單和明細說法一致', (t) => {
+  const team = setup(t);
+  team.dispatch('review', 'demo', 'approve-fixture');
+  const { runId: _, ...old } = JSON.parse(readFileSync(team.stateFile('demo'), 'utf8'));
+  writeFileSync(team.stateFile('demo'), JSON.stringify(old));
+  rmSync(join(dirname(team.stateFile('demo')), 'runs'), { recursive: true });
+  for (const stage of ['review', 'implement']) {
+    enter(team, stage);
+    const { status, phase } = team.find('demo');
+    assert.deepEqual([phase, 'commander', status], shown(team).at(-1));
+  }
 });
 
 test('沒開成的派工被下一次蓋掉，之間自己做的還是排在下一次前面', (t) => {
   const team = setup(t);
-  team.dispatch('review', 'demo', 'approve-fixture');
-  // 還沒建立資料夾就失敗的派工，只有 state.json 裡有。
-  rmSync(join(dirname(team.stateFile('demo')), 'runs'), { recursive: true });
+  team.dispatch('search', 'demo', 'brief');
+  enter(team, 'plan');
+  const dispatched = JSON.parse(readFileSync(team.stateFile('demo'), 'utf8'));
+  // 還沒建立資料夾就失敗的派工，只有 state.json 裡有。時間和上一次在同一秒。
+  const failed = {
+    ...dispatched,
+    runId: dispatched.runId.slice(0, -4) + 'ffff',
+    outcome: 'failed',
+  };
+  writeFileSync(team.stateFile('demo'), JSON.stringify(failed));
   enter(team, 'implement');
   assert.equal(team.find('demo').status, 'started');
   team.dispatch('review', 'demo', 'approve-fixture');
   assert.equal(team.find('demo').status, 'done');
   assert.deepEqual(shown(team), [
+    ['search', 'team', 'done'],
+    ['plan', 'commander', 'done'],
     ['implement', 'commander', 'done'],
     ['review', 'team', 'done'],
   ]);
@@ -253,7 +292,7 @@ test('有一行寫壞了，其他階段照列，檔案位置另外列出', (t) =
   const team = setup(t);
   enter(team, 'plan');
   const [file] = notes(team);
-  appendFileSync(file!, '{"stage": "SECRET-CONTENT\n');
+  appendFileSync(file!, '\n{"stage": "SECRET'); // 寫到一半斷掉，下一筆不會接在它後面。
   enter(team, 'implement');
   const listed = team.list();
   assert.deepEqual(listed.unreadable, [file]);
