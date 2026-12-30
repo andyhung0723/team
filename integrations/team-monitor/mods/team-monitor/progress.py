@@ -19,6 +19,14 @@ LIVE = ("running", "waiting_permission", "unknown")
 SHARED_SECONDS = 1
 SETTLED_SECONDS = 3600
 DAY_SECONDS = 24 * 3600
+# 任務、派工用的鎖，還有每次派工的指示和結果，任何一個變了就要重問
+WATCHED = (
+    "state.json",
+    "stages.ndjson",
+    "active",
+    "runs/*/spec.json",
+    "runs/*/result.json",
+)
 REINSTALL = "，到 integrations/team-monitor 重跑 install.py"
 
 
@@ -68,15 +76,14 @@ def ask(home, args):
 
 
 def fingerprint(home):
-    """紀錄和派工用的鎖，任何一個變了就要重問。"""
+    records = home / ".local/share/claude-team"
     stamps = []
-    for task in (home / ".local/share/claude-team").glob("*/projects/*/*"):
-        for name in ("state.json", "stages.ndjson", "active"):
+    for name in WATCHED:
+        for path in records.glob("*/projects/*/*/" + name):
             try:
-                changed = (task / name).stat().st_mtime_ns
+                stamps.append(f"{path} {path.stat().st_mtime_ns}")
             except OSError:
                 continue
-            stamps.append(f"{task}/{name} {changed}")
     return digest("\n".join(sorted(stamps)))
 
 

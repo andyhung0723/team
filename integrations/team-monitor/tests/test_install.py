@@ -143,7 +143,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("team.json", self.install("--dry-run"))
         self.install()
         link = self.link()
-        self.assertEqual(link["node"][0], shutil.which("node"))
+        self.assertIn(shutil.which("node"), link["node"])
         self.assertTrue(Path(link["script"]).samefile(TEAM))
         self.assertEqual(self.install(), "No changes\n")
 
@@ -151,7 +151,8 @@ class InstallTest(unittest.TestCase):
         self.install()
         node = self.use_node("24.0.0")
         self.assertIn("team.json", self.install())
-        self.assertEqual(self.link()["node"], [node, "/real/node"])
+        # 有的 node 是依資料夾選版本的 shim，換個地方執行就不是剛剛檢查過的那版
+        self.assertEqual(self.link()["node"], ["/real/node", node])
 
     def test_同一個_node_只記一次(self):
         node = self.use_node("25.1.0", real=None)

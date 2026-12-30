@@ -38,10 +38,16 @@ interface HcError {
 export class HcTerminalHost implements TerminalHost {
   readonly #hcPath: string;
   readonly #parentArgs: string[];
+  readonly #timeoutMs: number;
 
   /** inherit 由 hc 看環境變數決定父終端機，address 則直接指定。 */
-  constructor(hcPath: string, parent: 'none' | 'inherit' | { address: string } = 'none') {
+  constructor(
+    hcPath: string,
+    parent: 'none' | 'inherit' | { address: string } = 'none',
+    timeoutMs = HC_TIMEOUT_MS,
+  ) {
     this.#hcPath = hcPath;
+    this.#timeoutMs = timeoutMs;
     this.#parentArgs =
       parent === 'none'
         ? ['--no-parent']
@@ -116,7 +122,7 @@ export class HcTerminalHost implements TerminalHost {
 
   async #hc(args: string[]): Promise<string> {
     try {
-      const { stdout } = await execFileAsync(this.#hcPath, args, { timeout: HC_TIMEOUT_MS });
+      const { stdout } = await execFileAsync(this.#hcPath, args, { timeout: this.#timeoutMs });
       return stdout;
     } catch (error) {
       const hcError = hcErrorOf(error);

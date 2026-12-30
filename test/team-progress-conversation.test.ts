@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync, writeFileSync } from 'node:fs';
+import { globSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { dispatchSlowly, setup, type Team } from './team-progress-support.ts';
@@ -51,6 +51,36 @@ test('--conversation 不去問別段對話的終端機', async (t) => {
   assert.ok(asked().length > before);
   dispatcher.kill('SIGKILL');
   process.kill(team.workerPid(terminal), 'SIGKILL');
+});
+
+test('查詢途中被另一段對話接手，不會列在原本那段', async (t) => {
+  const team = setup(t);
+  await dispatchSlowly(team, 'demo');
+  const file = team.stateFile('demo');
+  const [spec] = globSync(join(dirname(file), 'runs/*/spec.json'));
+  const taken = JSON.parse(readFileSync(spec!, 'utf8'));
+  taken.team.commander.sessionId = 'other';
+  const next = join(team.home, 'next.json');
+  writeFileSync(next, JSON.stringify(taken));
+  const during = {
+    TEST_BACKGROUND: '1',
+    TEST_DURING_GET: `/bin/cp '${next}' '${spec}'; echo >> '${file}'`,
+  };
+  const listed = team.ok(['list', '--conversation', 'commander', '--stages'], '', during);
+  assert.deepEqual(names(listed), []);
+  assert.deepEqual(names(team.ok(['list', '--conversation', 'other'], '', during)), ['demo']);
+});
+
+test('一個 Worker 的終端機問不到，不會拖住其他任務', async (t) => {
+  const team = setup(t);
+  await dispatchSlowly(team, 'stuck');
+  team.begin('waiting');
+  const asked = Date.now();
+  const stuck = { TEST_BACKGROUND: '1', TEST_DURING_GET: '/bin/sleep 12' };
+  const { tasks } = team.ok(['list'], '', stuck);
+  assert.ok(Date.now() - asked < 6000, '面板 7 秒沒等到就放棄');
+  const status = Object.fromEntries(tasks.map((entry: any) => [entry.task, entry.status]));
+  assert.deepEqual(status, { stuck: 'unknown', waiting: 'ready' });
 });
 
 test('--stages 一次帶出每件任務的核准和階段，和 show 一樣', (t) => {
