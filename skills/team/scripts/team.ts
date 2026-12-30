@@ -99,15 +99,18 @@ async function main() {
       with: { type: 'string', multiple: true },
       without: { type: 'string', multiple: true },
       days: { type: 'string' },
+      conversation: { type: 'string' },
+      stages: { type: 'boolean', default: false },
       full: { type: 'boolean', default: false },
     },
   });
   if (values.approval !== undefined) approvalSchema.parse(values.approval);
   const [command = 'config', action = 'show', target, model, effort] = positionals;
   if (command === 'list') {
-    if (positionals.length > 2) throw Error('list [資料夾] [--profile 名稱] [--days N]');
-    const { profile, days } = values;
-    return print(await listTasks({ profile, days, folder: positionals[1] }));
+    if (positionals.length > 2)
+      throw Error('list [資料夾] [--profile 名稱] [--days N] [--conversation ID] [--stages]');
+    const { profile, days, conversation, stages } = values;
+    return print(await listTasks({ profile, days, conversation, stages, folder: positionals[1] }));
   }
   if (command === 'show') {
     if (positionals.length !== 2) throw Error('show ID [--full]，ID 用 list 查');
