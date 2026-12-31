@@ -93,6 +93,8 @@ const approvalNotes = {
 
 const COLUMNS = 4;
 const STRIP_LENGTH = 4;
+/** 側欄的邊到階段文字之間的內距，兩邊合計，再加一點餘裕。 */
+const STRIP_MARGIN = 58;
 const NODE = { width: 132, height: 78, gapX: 26, gapY: 30 };
 
 export const phaseLabel = (phase) => phases[phase] ?? phase;
@@ -143,7 +145,8 @@ export function currentRound({ nodes, phase }, length = STRIP_LENGTH) {
     .findLastIndex((node) => node.state === 'changes_requested');
   const round = nodes.slice(rejected + 1);
   const current = position - rejected - 1;
-  const offset = Math.min(Math.max(current - 1, 0), Math.max(round.length - length, 0));
+  const before = Math.min(current, length - 1, 1);
+  const offset = Math.min(current - before, Math.max(round.length - length, 0));
   return { nodes: round.slice(offset, offset + length), current: current - offset };
 }
 
@@ -389,12 +392,31 @@ export function flowPage({ flows, flowProblem }, selected, select, width) {
   return page.child(chart(flow, columnsFor(width)));
 }
 
-export function flowStrip(flow, open) {
+function stripLabel(node) {
+  const words = [phaseLabel(node.phase)];
+  if (node.state === 'awaiting_approval') words.push(stageLabel(node));
+  if (node.own) words.push('主對話');
+  return words.join(' ');
+}
+
+/** 照字數估的，算寬一點，寧可少放一個階段。 */
+function stripWidth(nodes) {
+  const labels = nodes.map(stripLabel);
+  const words = labels.map(
+    (label) => 10 * label.replaceAll(' ', '').length + 3 * label.includes(' '),
+  );
+  return words.reduce((sum, width) => sum + width + 13, 15 * (nodes.length - 1));
+}
+
+/** 放得下幾個階段就放幾個，再窄也留著目前的階段。 */
+function roundThatFits(flow, width) {
+  const rounds = [STRIP_LENGTH, 3, 2, 1].map((length) => currentRound(flow, length));
+  return rounds.find(({ nodes }) => stripWidth(nodes) <= width) ?? rounds.at(-1);
+}
+
+export function flowStrip(flow, sidebarWidth, open) {
   const t = palette();
-  // 「等你」和「主對話」要多佔幾個字，少放一個階段才不會被切掉
-  const round = currentRound(flow);
-  const isWordy = round.nodes.some((node) => node.own || node.state === 'awaiting_approval');
-  const { nodes, current } = isWordy ? currentRound(flow, STRIP_LENGTH - 1) : round;
+  const { nodes, current } = roundThatFits(flow, sidebarWidth - STRIP_MARGIN);
   const strip = pressable(h_flex().id('flow'), open)
     .w_full()
     .h(24)
@@ -413,16 +435,13 @@ export function flowStrip(flow, open) {
     const { mark, color } = lookOf(node);
     if (index) strip.child(text(node.parallel ? '∥' : '─', t.dim, 9));
     const running = node.state === 'running';
-    const words = [phaseLabel(node.phase)];
-    if (node.state === 'awaiting_approval') words.push(stageLabel(node));
-    if (node.own) words.push('主對話');
     strip.child(
       h_flex()
         .flex_none()
         .gap(3)
         .text_size(10)
         .text_color(index === current ? t.foreground : t.muted)
-        .child(words.join(' '))
+        .child(stripLabel(node))
         .child(pulse(div().text_color(t[color]).child(mark), running)),
     );
   });

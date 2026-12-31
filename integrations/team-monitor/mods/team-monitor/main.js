@@ -851,7 +851,8 @@ export default class TeamMonitor extends View {
     if (this.overlay || this.panel) return this.pages();
     const d = this.data,
       t = palette();
-    const narrow = nodeWidth('sidebar', 276) < 200;
+    const sidebarWidth = nodeWidth('sidebar', 276);
+    const narrow = sidebarWidth < 200;
 
     // Outer wrapper with subtle top divider
     const outer = v_flex()
@@ -951,7 +952,7 @@ export default class TeamMonitor extends View {
     }
 
     card.gap(2).child(this.conversationRow(d));
-    if (flow) card.child(flowStrip(flow, () => this.show('flow')));
+    if (flow) card.child(flowStrip(flow, sidebarWidth, () => this.show('flow')));
     card.child(this.contextRow(ctx, pctColor, track(5))).child(this.turnRow(d));
     if (d.quota?.windows.length) card.child(quotaStrip(d.quota, () => this.show('quota')));
     return outer.child(card);
