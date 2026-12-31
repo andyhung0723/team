@@ -553,7 +553,7 @@ test('stages of the main conversation have no model or duration', async () => {
   const nodes = [own('plan', 'done'), own('implement', 'started')];
   const mine = { ...flow, tier: null, status: 'started', phase: 'implement', tokens: 0, nodes };
   await s.finish({ ...data, flows: [mine] });
-  assert.match(s.render(v), /規劃 ✓ ─ 實作 主對話 ●/);
+  assert.match(s.render(v), /規劃 主對話 ✓ ─ 實作 主對話 ●/);
   const handed = [...nodes.slice(0, 1), stage('review', 'running', { startedAt: Date.now() })];
   s.reload(v);
   const running = { ...mine, status: 'running', phase: 'review', nodes: handed };
@@ -588,13 +588,26 @@ test('sidebar follows the task when the main conversation reads ahead', async ()
   const review = (state) => stage('review', state, { startedAt: Date.now() });
   assert.match(
     await strip('running', 'review', [review('running'), next]),
-    /↗ 審查 ● ─ 實作 ● CTX/,
+    /↗ 審查 ● ─ 實作 主對話 ● CTX/,
   );
   const rejected = [own('implement', 'done'), review('changes_requested'), next];
   const drawn = await strip('changes_requested', 'review', rejected);
-  assert.match(drawn, /↗ 實作 ✓ ─ 審查 ✗ ─ 實作 ● CTX/);
+  assert.match(drawn, /↗ 實作 主對話 ✓ ─ 審查 ✗ ─ 實作 主對話 ● CTX/);
   s.width = 48;
   assert.match(s.render(v), /審查✗/);
+});
+
+test('sidebar names every stage of the main conversation and drops one to fit', async () => {
+  const s = fixture(),
+    v = s.mount({});
+  const nodes = [
+    own('plan', 'done'),
+    own('implement', 'done'),
+    stage('review', 'running', { startedAt: Date.now() }),
+    planned('e2e', 'pending'),
+  ];
+  await s.finish({ ...data, flows: [{ ...flow, status: 'running', phase: 'review', nodes }] });
+  assert.match(s.render(v), /↗ 實作 主對話 ✓ ─ 審查 ● ─ 最後驗證 ○ CTX/);
 });
 
 test('sidebar can draw a flow whose only run is unreadable', async () => {
