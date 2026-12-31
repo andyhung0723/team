@@ -558,7 +558,7 @@ test('stages of the main conversation have no model or duration', async () => {
   s.reload(v);
   const running = { ...mine, status: 'running', phase: 'review', nodes: handed };
   await s.finish({ ...data, flows: [running] });
-  assert.match(s.render(v), /規劃 ✓ ─ 審查 ●/);
+  assert.match(s.render(v), /規劃 主對話 ✓ ─ 審查 ●/);
   const long = ['plan', 'plan-review', 'design'].map((phase) => stage(phase, 'done'));
   s.reload(v);
   await s.finish({ ...data, flows: [{ ...mine, nodes: [...long, own('implement', 'started')] }] });
@@ -608,6 +608,26 @@ test('sidebar names every stage of the main conversation and drops one to fit', 
   ];
   await s.finish({ ...data, flows: [{ ...flow, status: 'running', phase: 'review', nodes }] });
   assert.match(s.render(v), /↗ 實作 主對話 ✓ ─ 審查 ● ─ 最後驗證 ○ CTX/);
+});
+
+test('sidebar shows as many stages as fit and always the current one', async () => {
+  const s = fixture(),
+    v = s.mount({});
+  const strip = async (width, phase, nodes) => {
+    s.width = width;
+    s.reload(v);
+    await s.finish({ ...data, flows: [{ ...flow, status: 'started', phase, nodes }] });
+    return s.render(v).match(/(?:─ )?(?:[^ ]+ (?:主對話 )?[✓●○](?: ─ )?)+/)[0];
+  };
+  await s.finish(data);
+  const alone = [own('implement', 'done'), own('review', 'done'), own('e2e', 'started')];
+  assert.equal(await strip(276, 'e2e', alone), '審查 主對話 ✓ ─ 最後驗證 主對話 ●');
+  assert.equal(await strip(320, 'e2e', alone), '實作 主對話 ✓ ─ 審查 主對話 ✓ ─ 最後驗證 主對話 ●');
+  assert.equal(await strip(200, 'e2e', alone), '最後驗證 主對話 ●');
+  const sent = ['implement', 'review', 'security'].map((phase) => stage(phase, 'done'));
+  sent.push(stage('e2e', 'done'));
+  assert.equal(await strip(276, 'e2e', sent), '實作 ✓ ─ 審查 ✓ ─ 資安審查 ✓ ─ 最後驗證 ✓');
+  assert.equal(await strip(200, 'e2e', sent), '資安審查 ✓ ─ 最後驗證 ✓');
 });
 
 test('sidebar can draw a flow whose only run is unreadable', async () => {
