@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -49,6 +50,13 @@ def command():
     return [node, script]
 
 
+def reason_of(stderr):
+    """Team 自己的錯誤只有一行。Node 當掉時原因夾在堆疊前面，最後一行是版本號。"""
+    lines = stderr.strip().splitlines() or ["沒有說明原因"]
+    crash = (line for line in lines if re.match(r"\w*Error\b", line))
+    return next(crash, lines[-1])[:200]
+
+
 def ask(home, args):
     try:
         done = subprocess.run(
@@ -64,8 +72,7 @@ def ask(home, args):
     except OSError as error:
         raise Unavailable("Team 無法執行：" + str(error)) from None
     if done.returncode:
-        reason = done.stderr.strip().splitlines() or ["沒有說明原因"]
-        raise Unavailable("Team 讀不到流程：" + reason[-1][:200])
+        raise Unavailable("Team 讀不到流程：" + reason_of(done.stderr))
     try:
         answer = json.loads(done.stdout)
         version, tasks = answer["version"], answer["tasks"]

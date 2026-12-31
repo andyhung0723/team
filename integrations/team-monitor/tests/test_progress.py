@@ -165,6 +165,13 @@ class ProgressTest(unittest.TestCase):
         self.script.write_text(good)
         self.assertEqual(self.ask(), [task("done")])
 
+    def test_finds_the_reason_in_a_crash(self):
+        """Node 當掉時先印程式碼和堆疊，最後一行是版本號。"""
+        self.script.write_text("import 'package-that-is-not-installed';")
+        reason = self.refuse()
+        self.assertIn("package-that-is-not-installed", reason)
+        self.assertNotIn("Node.js v", reason)
+
     def test_an_answer_it_cannot_read_is_a_failure(self):
         self.answer(version=2)
         self.assertIn("install.py", self.refuse())

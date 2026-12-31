@@ -196,6 +196,7 @@ const flow = {
   task: 'demo',
   tier: 'standard',
   status: 'waiting_permission',
+  phase: 'fix',
   reason: null,
   budget: null,
   tokens: 4_800_000,
@@ -461,6 +462,7 @@ test('waiting for the spec reads differently from a worker asking for permission
   const waiting = {
     ...flow,
     status: 'awaiting_approval',
+    phase: 'approval',
     nodes: [
       stage('plan', 'done'),
       planned('approval', 'awaiting_approval'),
@@ -549,12 +551,13 @@ test('stages of the main conversation have no model or duration', async () => {
   const s = fixture(),
     v = s.mount({});
   const nodes = [own('plan', 'done'), own('implement', 'started')];
-  const mine = { ...flow, tier: null, status: 'started', tokens: 0, nodes };
+  const mine = { ...flow, tier: null, status: 'started', phase: 'implement', tokens: 0, nodes };
   await s.finish({ ...data, flows: [mine] });
   assert.match(s.render(v), /規劃 ✓ ─ 實作 主對話 ●/);
   const handed = [...nodes.slice(0, 1), stage('review', 'running', { startedAt: Date.now() })];
   s.reload(v);
-  await s.finish({ ...data, flows: [{ ...mine, status: 'running', nodes: handed }] });
+  const running = { ...mine, status: 'running', phase: 'review', nodes: handed };
+  await s.finish({ ...data, flows: [running] });
   assert.match(s.render(v), /規劃 ✓ ─ 審查 ●/);
   const long = ['plan', 'plan-review', 'design'].map((phase) => stage(phase, 'done'));
   s.reload(v);
@@ -570,6 +573,38 @@ test('stages of the main conversation have no model or duration', async () => {
   mixed.nodes = [own('implement', 'done'), stage('review', 'done')];
   const both = s.mount({ overlay: 'o', view: 'flow', data: { ...data, flows: [mixed] } });
   assert.match(s.render(both), /demo 完成 單次派工 · 1\.20M tokens · Worker 合計 4 分/);
+});
+
+test('sidebar follows the task when the main conversation reads ahead', async () => {
+  const s = fixture(),
+    v = s.mount({});
+  await s.finish(data);
+  const strip = async (status, phase, nodes) => {
+    s.reload(v);
+    await s.finish({ ...data, flows: [{ ...flow, tier: null, status, phase, nodes }] });
+    return s.render(v);
+  };
+  const next = own('implement', 'started');
+  const review = (state) => stage('review', state, { startedAt: Date.now() });
+  assert.match(
+    await strip('running', 'review', [review('running'), next]),
+    /↗ 審查 ● ─ 實作 ● CTX/,
+  );
+  const rejected = [own('implement', 'done'), review('changes_requested'), next];
+  const drawn = await strip('changes_requested', 'review', rejected);
+  assert.match(drawn, /↗ 實作 ✓ ─ 審查 ✗ ─ 實作 ● CTX/);
+  s.width = 48;
+  assert.match(s.render(v), /審查✗/);
+});
+
+test('sidebar can draw a flow whose only run is unreadable', async () => {
+  const s = fixture(),
+    v = s.mount({});
+  const nodes = [planned('review', 'pending'), planned('e2e', 'pending')];
+  await s.finish({ ...data, flows: [{ ...flow, status: 'lost', phase: 'implement', nodes }] });
+  assert.match(s.render(v), /審查 ○ ─ 最後驗證 ○/);
+  s.width = 48;
+  assert.match(s.render(v), /審查○/);
 });
 
 test('flow page says why the flows cannot be read, other pages carry on', () => {
@@ -634,11 +669,12 @@ test('repair starts a new line and parallel runs have no arrow', () => {
 
   const planning = ['plan', 'plan-review', 'implement', 'test', 'e2e', 'review'];
   const at = (index) =>
-    currentRound(
-      planning.map((phase, i) =>
+    currentRound({
+      phase: planning[index],
+      nodes: planning.map((phase, i) =>
         stage(phase, i < index ? 'done' : i > index ? 'pending' : 'running'),
       ),
-    );
+    });
   const names = (round) => [...round.nodes.map((node) => node.phase), round.current].join();
   assert.equal(names(at(0)), 'plan,plan-review,implement,test,0');
   assert.equal(names(at(2)), 'plan-review,implement,test,e2e,1');
