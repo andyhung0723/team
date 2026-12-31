@@ -250,6 +250,32 @@ class Flow(unittest.TestCase):
             ["plan", "approval", "implement", "review", "fix"],
         )
 
+    def test_approval_waits_for_the_implementation_of_the_flow(self):
+        """主對話先動手做過，才用同一個 ID 建立流程。"""
+        waiting = task(
+            "awaiting_approval",
+            own("implement"),
+            stage("plan"),
+            stage("implement", "pending"),
+            approval="pending",
+        )
+        self.assertEqual(
+            [phase for phase, _ in states(build(waiting))],
+            ["implement", "plan", "approval", "implement"],
+        )
+
+    def test_tells_where_the_task_is(self):
+        reading_ahead = task(
+            "changes_requested",
+            stage("review", "changes_requested"),
+            own("implement", "started"),
+            kind="dispatch",
+            phase="review",
+        )
+        self.assertEqual(build(reading_ahead)["phase"], "review")
+        waiting = task("awaiting_approval", stage("plan"), phase="plan")
+        self.assertEqual(build(waiting)["phase"], "approval")
+
     def test_dispatches_without_a_workflow(self):
         at = NOW - 10 * MINUTE
         entry = task(

@@ -134,9 +134,11 @@ def with_approval(task, nodes):
     state = "done" if task["approval"] == "given" else "pending"
     if task["status"] == "awaiting_approval":
         state = "awaiting_approval"
-    phases = [node["phase"] for node in nodes]
     done = sum(node["attempts"] > 0 for node in nodes)
-    at = phases.index("implement") if "implement" in phases else done
+    steps = (
+        i for i, n in enumerate(nodes) if n["phase"] == "implement" and not n["own"]
+    )
+    at = next(steps, done)
     return nodes[:at] + [approval_node(state)] + nodes[at:]
 
 
@@ -165,6 +167,7 @@ def build(task, runs, terminals, now):
         task=task["task"],
         tier=task["tier"],
         status=task["status"],
+        phase=stopped_phase(task),
         reason=task["reason"],
         budget=task["tokenBudget"],
         tokens=sum(node["tokens"] for node in nodes),

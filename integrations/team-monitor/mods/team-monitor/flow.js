@@ -133,13 +133,16 @@ export function arrange(nodes, columns = COLUMNS) {
 }
 
 /** 側欄放不下整張圖，只取目前這一輪、目前階段附近的節點。 */
-export function currentRound(nodes, length = STRIP_LENGTH) {
-  const started = nodes.findLastIndex((node) => node.state !== 'pending');
+export function currentRound({ nodes, phase }, length = STRIP_LENGTH) {
+  const started = nodes.map((node) => node.state !== 'pending');
+  // 主對話可能先讀了下一步的說明，最後一個不一定是目前的
+  const known = nodes.findLastIndex((node, index) => started[index] && node.phase === phase);
+  const position = Math.max(known < 0 ? started.lastIndexOf(true) : known, 0);
   const rejected = nodes
-    .slice(0, started)
+    .slice(0, position)
     .findLastIndex((node) => node.state === 'changes_requested');
   const round = nodes.slice(rejected + 1);
-  const current = started - rejected - 1;
+  const current = position - rejected - 1;
   const offset = Math.min(Math.max(current - 1, 0), Math.max(round.length - length, 0));
   return { nodes: round.slice(offset, offset + length), current: current - offset };
 }
@@ -390,7 +393,7 @@ export function flowStrip(flow, open) {
   const t = palette();
   // 「等你」和「主對話」要多佔幾個字，少放一個階段才不會被切掉
   const isWordy = ['awaiting_approval', 'started'].includes(flow.status);
-  const { nodes, current } = currentRound(flow.nodes, isWordy ? STRIP_LENGTH - 1 : STRIP_LENGTH);
+  const { nodes, current } = currentRound(flow, isWordy ? STRIP_LENGTH - 1 : STRIP_LENGTH);
   const strip = pressable(h_flex().id('flow'), open)
     .w_full()
     .h(24)
@@ -426,7 +429,7 @@ export function flowStrip(flow, open) {
 }
 
 export function flowBadge(flow) {
-  const { nodes, current } = currentRound(flow.nodes);
+  const { nodes, current } = currentRound(flow);
   const node = nodes[current];
   return phaseLabel(node.phase) + lookOf(node).mark;
 }
