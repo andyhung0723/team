@@ -392,8 +392,9 @@ export function flowPage({ flows, flowProblem }, selected, select, width) {
 export function flowStrip(flow, open) {
   const t = palette();
   // 「等你」和「主對話」要多佔幾個字，少放一個階段才不會被切掉
-  const isWordy = ['awaiting_approval', 'started'].includes(flow.status);
-  const { nodes, current } = currentRound(flow, isWordy ? STRIP_LENGTH - 1 : STRIP_LENGTH);
+  const round = currentRound(flow);
+  const isWordy = round.nodes.some((node) => node.own || node.state === 'awaiting_approval');
+  const { nodes, current } = isWordy ? currentRound(flow, STRIP_LENGTH - 1) : round;
   const strip = pressable(h_flex().id('flow'), open)
     .w_full()
     .h(24)
@@ -414,7 +415,7 @@ export function flowStrip(flow, open) {
     const running = node.state === 'running';
     const words = [phaseLabel(node.phase)];
     if (node.state === 'awaiting_approval') words.push(stageLabel(node));
-    if (node.own && index === current) words.push('主對話');
+    if (node.own) words.push('主對話');
     strip.child(
       h_flex()
         .flex_none()
