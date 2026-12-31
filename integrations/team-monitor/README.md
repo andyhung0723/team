@@ -10,7 +10,7 @@
 herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 ```
 
-再到這個目錄執行：
+流程要靠 Team 讀，所以先照主 README 在 repo 根目錄裝好套件（`pnpm install`），再到這個目錄執行：
 
 ```sh
 python3 install.py --dry-run
